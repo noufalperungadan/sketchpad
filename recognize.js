@@ -59,11 +59,8 @@ function recognizeClosed(pts, box, zoom) {
   }
 
   let { type, x, y, w, h } = chosen;
-  // Sharp or rounded corners?
-  if (FAMILY[type] === 'box') {
-    const gap = cornerGap(chosen); // corners cut this deeply mean a circle or oval
-    type = gap > .14 ? 'ellipse' : gap > .07 ? 'rounded' : 'rectangle';
-  }
+  // Boxes always get rounded corners; corners cut very deeply mean a circle or oval.
+  if (FAMILY[type] === 'box') type = cornerGap(chosen) > .14 ? 'ellipse' : 'rounded';
   if (Math.abs(w - h) < Math.max(w, h) * .12) { // nearly equal sides: a square or circle
     const side = (w + h) / 2;
     x += (w - side) / 2; y += (h - side) / 2; w = h = side;

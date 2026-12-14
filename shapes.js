@@ -13,9 +13,27 @@ function textSize(text, size) {
 
 const cornerRadius = (w, h, ratio = .22) => Math.min(Math.abs(w), Math.abs(h), 180) * ratio;
 
-/* The points a line, arrow or pen stroke passes through. Curved ones are a smooth spline. */
+/* Replaces each corner of a polyline with a small curve, so that nothing comes to a sharp point. */
+function soften(points, radius, closed = false) {
+  const list = closed ? points.slice(0, -1) : points, n = list.length, out = [];
+  list.forEach((b, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return out.push(b);
+    const [from, to] = [list[(i + n - 1) % n], list[(i + 1) % n]].map(q => {
+      const length = Math.hypot(q[0] - b[0], q[1] - b[1]) || 1, t = Math.min(radius, length * .4) / length;
+      return [b[0] + (q[0] - b[0]) * t, b[1] + (q[1] - b[1]) * t];
+    });
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      out.push([0, 1].map(j => (1 - t) ** 2 * from[j] + 2 * (1 - t) * t * b[j] + t * t * to[j]));
+    }
+  });
+  return closed ? [...out, out[0]] : out;
+}
+
+/* The points a line, arrow or pen stroke passes through. */
 function trace(el) {
   const p = el.points;
+  if (el.type !== 'pen' && !el.curve && p.length > 2) return soften(p, 18);
   if (!el.curve || p.length < 3) return p;
   const out = [p[0]];
   for (let i = 0; i < p.length - 1; i++) {
@@ -80,7 +98,8 @@ function outline(el) {
     return [...points, points[0]];
   }
   if (el.type === 'rectangle') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
-  if (el.type === 'diamond') return [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2], [x + w / 2, y]];
+  if (el.type === 'diamond') return soften([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2], [x + w / 2, y]],
+    cornerRadius(w, h, .18), true);
   return Array.from({ length: 49 }, (_, i) => {
     const a = i / 48 * Math.PI * 2;
     return [x + w / 2 + Math.cos(a) * w / 2, y + h / 2 + Math.sin(a) * h / 2];
@@ -106,25 +125,61 @@ function hits(el, px, py, tolerance) {
   return points.some((p, i) => segmentDistance(px, py, p, points[i + 1] || p) <= tolerance + el.sw / 2);
 }
 
+/* Draws a path as a hand would: two passes that wander slightly. The wander depends only on
+   the element's seed, so a shape looks the same every time it is drawn. */
+function sketch(ctx, path, el) {
+  const lengths = path.map((p, i) => i ? Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) : 0);
+  const total = lengths.reduce((a, b) => a + b, 0);
+  if (!total) return;
+  const count = Math.max(2, Math.ceil(total / 7)), points = [];
+  for (let k = 0, i = 1, before = 0; k <= count; k++) {
+    const s = total * k / count;
+    while (i < path.length - 1 && before + lengths[i] < s) before += lengths[i++];
+    const a = path[i - 1], b = path[i], t = lengths[i] ? Math.min(1, (s - before) / lengths[i]) : 0;
+    const dx = (b[0] - a[0]) / (lengths[i] || 1), dy = (b[1] - a[1]) / (lengths[i] || 1);
+    points.push({ x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, nx: -dy, ny: dx, s });
+  }
+  for (const pass of [0, 1]) {
+    const phase = (el.seed || 1) % 997 + pass * 2.4;
+    const moved = points.map(p => {
+      const ends = Math.min(1, p.s / 24, (total - p.s) / 24); // ends stay where they were put
+      const off = (Math.sin(p.s / 31 + phase) * .9 + Math.sin(p.s / 13 + phase * 3) * .4) * Math.max(0, ends) * (pass ? 1.2 : 1);
+      return [p.x + p.nx * off, p.y + p.ny * off];
+    });
+    ctx.lineWidth = el.sw * (pass ? .5 : .85);
+    ctx.beginPath();
+    ctx.moveTo(...moved[0]);
+    for (let i = 1; i < moved.length - 1; i++)
+      ctx.quadraticCurveTo(...moved[i], (moved[i][0] + moved[i + 1][0]) / 2, (moved[i][1] + moved[i + 1][1]) / 2);
+    ctx.lineTo(...moved[moved.length - 1]);
+    ctx.stroke();
+  }
+  ctx.lineWidth = el.sw;
+}
+
 function drawElement(ctx, el) {
   ctx.strokeStyle = el.stroke; ctx.lineWidth = el.sw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (el.type === 'text') return drawText(ctx, el.text, el.x, el.y, el.size, el.stroke, 'left');
-  ctx.beginPath();
-  if (el.type === 'rectangle') ctx.rect(el.x, el.y, el.w, el.h);
-  else if (el.type === 'ellipse') ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, Math.abs(el.w / 2), Math.abs(el.h / 2), 0, 0, Math.PI * 2);
-  else if (el.type === 'rounded') ctx.roundRect(el.x, el.y, el.w, el.h, cornerRadius(el.w, el.h));
-  else if (el.type === 'diamond') { outline(el).forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
-  else {
+  if (el.type === 'pen') { // already hand drawn
     const p = el.points;
+    ctx.beginPath();
     ctx.moveTo(...p[0]);
     if (p.length === 1) ctx.lineTo(...p[0]);
-    else if (el.type === 'pen') {
+    else {
       for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(...p[i], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
       ctx.lineTo(...p[p.length - 1]);
-    } else for (const q of trace(el).slice(1)) ctx.lineTo(...q);
+    }
+    ctx.stroke();
+  } else if (PATHS.includes(el.type)) sketch(ctx, trace(el), el);
+  else {
+    const edge = outline(el);
+    if (el.fill !== 'none') {
+      ctx.beginPath();
+      edge.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.fillStyle = el.fill; ctx.fill();
+    }
+    sketch(ctx, edge, el);
   }
-  if (BOXES.includes(el.type) && el.fill !== 'none') { ctx.fillStyle = el.fill; ctx.fill(); }
-  ctx.stroke();
   if (el.type === 'arrow') {
     const path = trace(el), [bx, by] = path[path.length - 1];
     const [ax, ay] = path.findLast(([x, y]) => Math.hypot(bx - x, by - y) > 1) || path[0];

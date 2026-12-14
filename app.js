@@ -5,9 +5,8 @@ const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/><
 const TOOLS = [
   ['select', 'V', 'M5 3l14 8-6 1.5L10 19z'],
   ['hand', 'H', 'M8 12V5.5a1.5 1.5 0 013 0V11V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6 7-3 0-4-1.5-7-7-1-2 1-3 2.5-1L8 15z'],
-  ['rectangle', 'R', 'M4 6h16v12H4z'],
-  ['square', 'Q', 'M6 6h12v12H6z'],
-  ['rounded', 'U', 'M8 6h8a4 4 0 014 4v4a4 4 0 01-4 4H8a4 4 0 01-4-4v-4a4 4 0 014-4z'],
+  ['rounded', 'R', 'M8 6h9a4 4 0 014 4v4a4 4 0 01-4 4H7a4 4 0 01-4-4v-4a4 4 0 014-4z'],
+  ['square', 'Q', 'M9 5h6a4 4 0 014 4v6a4 4 0 01-4 4H9a4 4 0 01-4-4V9a4 4 0 014-4z'],
   ['diamond', 'D', 'M12 3l9 9-9 9-9-9z'],
   ['ellipse', 'O', 'M3 12a9 7 0 1018 0a9 7 0 10-18 0'],
   ['arrow', 'A', 'M5 19L19 5M9 5h10v10'],
@@ -182,7 +181,7 @@ canvas.addEventListener('pointerdown', e => {
   else if (tool === 'eraser') { action = { ...base, kind: 'erase', before: snapshot() }; erase(x, y); }
   else if (tool === 'text') action = { ...base, kind: 'text' };
   else {
-    const el = { id: newId(), type: tool === 'square' ? 'rectangle' : tool, ...style, size: 20, text: '' };
+    const el = { id: newId(), seed: newSeed(), type: tool === 'square' ? 'rounded' : tool, ...style, size: 20, text: '' };
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
     else Object.assign(el, { x, y, w: 0, h: 0 });
     action = { ...base, kind: 'create', el, before: snapshot(), square: tool === 'square' };
@@ -365,7 +364,7 @@ function editText(target, x, y) {
   const before = snapshot();
   let el = usable ? target : null;
   if (!el) {
-    el = { id: newId(), type: 'text', x, y: y - 12, ...style, fill: 'none', size: 20, text: '' };
+    el = { id: newId(), seed: newSeed(), type: 'text', x, y: y - 12, ...style, fill: 'none', size: 20, text: '' };
     elements.push(el);
   }
   const box = BOXES.includes(el.type), area = document.createElement('textarea');
