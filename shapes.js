@@ -1,7 +1,7 @@
 /* Geometry and drawing for every element type. No dependencies. */
 const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse'];
 const PATHS = ['line', 'arrow', 'pen'];
-const FONT = 'system-ui, sans-serif';
+const FONT = "'Patrick Hand', 'Comic Sans MS', cursive";
 const LINE_HEIGHT = 1.25;
 const measurer = document.createElement('canvas').getContext('2d');
 

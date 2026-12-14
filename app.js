@@ -230,7 +230,7 @@ canvas.addEventListener('pointerdown', e => {
   else if (tool === 'eraser') { action = { ...base, kind: 'erase', before: snapshot() }; erase(x, y); }
   else if (tool === 'text') action = { ...base, kind: 'text' };
   else {
-    const el = { id: newId(), seed: newSeed(), type: tool === 'square' ? 'rounded' : tool, ...style, size: 20, text: '' };
+    const el = { id: newId(), seed: newSeed(), type: tool === 'square' ? 'rounded' : tool, ...style, size: 24, text: '' };
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
     else Object.assign(el, { x, y, w: 0, h: 0 });
     action = { ...base, kind: 'create', el, before: snapshot(), square: tool === 'square' };
@@ -497,7 +497,7 @@ function editText(target, x, y) {
   const before = snapshot();
   let el = usable ? target : null;
   if (!el) {
-    el = { id: newId(), seed: newSeed(), type: 'text', x, y: y - 12, ...style, fill: 'none', size: 20, text: '' };
+    el = { id: newId(), seed: newSeed(), type: 'text', x, y: y - 15, ...style, fill: 'none', size: 24, text: '' };
     elements.push(el);
   }
   const box = BOXES.includes(el.type), area = document.createElement('textarea');
@@ -703,3 +703,5 @@ addEventListener('storage', e => {
 });
 openDoc(Store.load(Store.current) || blankDoc('Untitled'));
 resize();
+// The canvas cannot wait for a font by itself: draw again once it has arrived.
+document.fonts?.load("24px 'Patrick Hand'").then(render, () => {});

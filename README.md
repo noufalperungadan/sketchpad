@@ -35,4 +35,6 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 Diagrams stay in the browser that made them. Nothing is uploaded.
 
 ## License
+The handwriting font in `fonts/` is Patrick Hand, under the SIL Open Font License (`fonts/OFL.txt`); keep that file with the font.
+
 Not chosen yet. Add a `LICENSE` file before publishing if others may reuse the code.
