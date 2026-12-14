@@ -17,6 +17,8 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Double-click an item to select it, then resize or rotate; click outside to return to the pen
 - Triple-click to type: a label inside a shape, or text on empty canvas
 - Select, move, resize, rotate, duplicate, delete, eraser, undo and redo
+- Coloured shapes are filled with scribbled strokes; the button beside the fill colours switches to a flat fill
+- Right-click (or press and hold) an item to duplicate or delete it
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file

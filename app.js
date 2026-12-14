@@ -20,7 +20,7 @@ const FILLS = ['none', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
 const WIDTHS = [2, 4, 7];
 
 let doc, elements = [], selected = new Set(), tool = 'select';
-let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0] };
+let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0], solid: false };
 let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
 let action = null, editor = null, saveTimer = 0, dirty = false, penSeen = false, spaceHeld = false;
@@ -207,6 +207,7 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (editor) { finishText(); return; }
   $('drawer').hidden = true;
+  closeMenu();
   document.activeElement?.blur();
   if (e.pointerType === 'pen') penSeen = true;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
@@ -485,10 +486,20 @@ canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   if (editor) finishText();
+  closeMenu();
   if (e.ctrlKey || e.metaKey) return zoomAt(e.clientX, e.clientY, view.z * Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100));
   view.x -= e.deltaX; view.y -= e.deltaY; render();
 }, { passive: false });
-canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
+// Press and hold does the same on a tablet, where there is no right button.
+canvas.addEventListener('pointerdown', e => {
+  clearTimeout(holdTimer);
+  if (e.pointerType === 'mouse') return;
+  holdTimer = setTimeout(() => {
+    if (action?.id === e.pointerId && action.far < 8 && tool !== 'hand' && tool !== 'eraser') openMenu(e.clientX, e.clientY);
+  }, 550);
+});
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => clearTimeout(holdTimer));
 
 /* ---------- text editing ---------- */
 function editText(target, x, y) {
@@ -566,6 +577,11 @@ function refresh() {
   for (const [id, prop] of [['strokes', 'stroke'], ['fills', 'fill'], ['widths', 'sw']])
     for (const b of $(id).children) b.classList.toggle('on', b.dataset.value === String((picked()[0] || style)[prop]));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length;
+  const fillToggle = $('fillstyle').firstChild;
+  if (fillToggle) {
+    const on = !(picked()[0] || style).solid;
+    fillToggle.classList.toggle('on', on); fillToggle.setAttribute('aria-pressed', on);
+  }
   $('dup').disabled = $('del').disabled = !selected.size;
   $('zoom').textContent = Math.round(view.z * 100) + '%';
 }
@@ -585,6 +601,35 @@ for (const c of STROKES) makeButton($('strokes'), `<span class="swatch" style="b
 for (const c of FILLS) makeButton($('fills'), c === 'none' ? '<span class="swatch none"></span>' : `<span class="swatch" style="background:${c}"></span>`, c === 'none' ? 'No fill' : 'Fill ' + c, { value: c }, () => applyStyle({ fill: c }));
 for (const w of WIDTHS) makeButton($('widths'), `<span style="display:inline-block;width:20px;height:${w}px;background:currentColor;vertical-align:middle;border-radius:4px"></span>`, 'Line width ' + w, { value: w }, () => applyStyle({ sw: w }));
 
+makeButton($('fillstyle'), '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="vertical-align:middle"><path d="M4 9l5-5M4 15L15 4M5 20L20 5M10 21l11-11M16 21l5-5"/></svg>',
+  'Scribble fill', {}, () => applyStyle({ solid: !(picked()[0] || style).solid }));
+
+/* ---------- right-click (or press and hold) menu ---------- */
+let holdTimer = 0;
+const closeMenu = () => { $('menu').hidden = true; };
+function openMenu(clientX, clientY) {
+  if (editor) return;
+  const x = (clientX - view.x) / view.z, y = (clientY - view.y) / view.z;
+  const item = insideSelection(x, y) && tool === 'select' ? picked()[0] : itemAt(x, y);
+  if (!item) return closeMenu();
+  cancelAction(); lastTap = null;
+  if (!(tool === 'select' && selected.has(item.id))) {
+    if (tool === 'select' && !editing) selected = new Set([item.id]);
+    else edit(item.id);
+  }
+  render(); refresh();
+  const menu = $('menu');
+  menu.hidden = false;
+  menu.style.left = Math.max(8, Math.min(clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
+}
+$('menuDup').onclick = () => { closeMenu(); duplicate(); };
+$('menuDel').onclick = () => {
+  const back = editing;
+  closeMenu(); removeSelected();
+  if (back) setTool('pen');
+};
+
 $('undo').onclick = () => travel(past, future);
 $('redo').onclick = () => travel(future, past);
 $('dup').onclick = duplicate;
@@ -594,6 +639,7 @@ $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
 addEventListener('keydown', e => {
   if (e.target.matches('input, textarea')) return;
   const k = e.key.toLowerCase();
+  closeMenu();
   if (e.ctrlKey || e.metaKey) {
     if (k === 'z') { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
     else if (k === 'y') { e.preventDefault(); travel(future, past); }

@@ -199,6 +199,27 @@ function sketch(ctx, path, el) {
   ctx.lineWidth = el.sw;
 }
 
+/* Fills a shape with back-and-forth pen strokes, kept inside its outline. */
+function scribble(ctx, edge, el) {
+  const b = localBounds({ type: 'line', points: edge });
+  const [cx, cy] = [b.x + b.w / 2, b.y + b.h / 2], reach = Math.hypot(b.w, b.h) / 2 + 8;
+  const seed = (el.seed || 1) % 997, gap = 7;
+  ctx.save();
+  ctx.beginPath();
+  edge.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.clip();
+  ctx.translate(cx, cy); ctx.rotate(-.7);
+  ctx.strokeStyle = el.fill; ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(-reach, -reach);
+  for (let i = 0, y = -reach; y <= reach; i++, y += gap) {
+    const wander = Math.sin(seed + i * 2.3) * 3, end = i % 2 ? -reach : reach;
+    ctx.quadraticCurveTo(wander * 4, y - gap / 2 + wander, end, y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawElement(ctx, el) {
   if (!el.angle) return paint(ctx, el);
   const [cx, cy] = centerOf(localBounds(el));
@@ -224,7 +245,8 @@ function paint(ctx, el) {
   } else if (PATHS.includes(el.type)) sketch(ctx, trace(el), el);
   else {
     const edge = outline(el);
-    if (el.fill !== 'none') {
+    if (el.fill !== 'none' && !el.solid) scribble(ctx, edge, el);
+    else if (el.fill !== 'none') {
       ctx.beginPath();
       edge.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.fillStyle = el.fill; ctx.fill();

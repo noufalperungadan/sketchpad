@@ -44,4 +44,6 @@ button:focus-visible, input:focus-visible { outline:2px solid var(--accent); }
 .note { font-size:13px; opacity:.7; margin:4px 0 0; }
 hr { border:0; border-top:1px solid var(--line); width:100%; }
 .editor { position:fixed; margin:0; padding:0; border:0; outline:1px dashed #3b5bdb; background:transparent; resize:none; overflow:hidden; white-space:pre; z-index:4; }
+#menu { position:fixed; z-index:7; min-width:150px; padding:4px; display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 20px #00000033; }
+#menu button { text-align:left; padding:0 14px; }
 #toast { position:fixed; left:50%; top:120px; transform:translateX(-50%); background:#1f2328; color:#fff; padding:8px 14px; border-radius:8px; z-index:6; max-width:90vw; }

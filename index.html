@@ -20,6 +20,7 @@
 <div class="bar styles" id="styles">
   <div class="group" id="strokes" aria-label="Line color"></div>
   <div class="group" id="fills" aria-label="Fill color"></div>
+  <div class="group" id="fillstyle" aria-label="Fill style"></div>
   <div class="group" id="widths" aria-label="Line width"></div>
 </div>
 
@@ -42,6 +43,11 @@
   <input type="file" id="file" accept=".json,application/json" hidden>
   <p class="note">Diagrams are saved in this browser only. Export a file to back one up or move it to another device.</p>
 </aside>
+
+<div id="menu" role="menu" hidden>
+  <button role="menuitem" id="menuDup">Duplicate</button>
+  <button role="menuitem" id="menuDel">Delete</button>
+</div>
 
 <div id="toast" role="status" hidden></div>
 
