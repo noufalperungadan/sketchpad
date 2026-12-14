@@ -63,7 +63,26 @@ function tipOf(el, end) {
   return { x: tip[0], y: tip[1], dx: (tip[0] - from[0]) / length, dy: (tip[1] - from[1]) / length };
 }
 
+function rotatePoint([x, y], [cx, cy], angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+}
+const centerOf = b => [b.x + b.w / 2, b.y + b.h / 2];
+/* A point as seen by the shape before it was turned. */
+const unrotate = (el, x, y) => el.angle ? rotatePoint([x, y], centerOf(localBounds(el)), -el.angle) : [x, y];
+const cornersOf = el => {
+  const b = localBounds(el), c = centerOf(b);
+  return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(p => rotatePoint(p, c, el.angle || 0));
+};
+
+/* The upright box around a shape, after any rotation. */
 function bounds(el) {
+  if (!el.angle) return localBounds(el);
+  return localBounds({ type: 'line', points: cornersOf(el) });
+}
+
+/* The shape's own box, ignoring rotation. */
+function localBounds(el) {
   if (PATHS.includes(el.type)) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const [x, y] of trace(el)) {
@@ -88,7 +107,13 @@ function mapElement(el, from, to) {
   const fx = x => to.x + (x - from.x) * sx, fy = y => to.y + (y - from.y) * sy;
   const out = { ...el };
   if (PATHS.includes(el.type)) out.points = el.points.map(([x, y]) => [fx(x), fy(y)]);
-  else {
+  else if (el.angle) { // keep a turned shape's centre in place within the group
+    const b = localBounds(el), [cx, cy] = centerOf(b);
+    if (el.type === 'text') out.size = Math.max(8, el.size * sy);
+    else { out.w = el.w * sx; out.h = el.h * sy; }
+    const next = localBounds(out);
+    out.x = fx(cx) - next.w / 2; out.y = fy(cy) - next.h / 2;
+  } else {
     out.x = fx(el.x); out.y = fy(el.y);
     if (el.type === 'text') out.size = Math.max(8, el.size * sy);
     else { out.w = el.w * sx; out.h = el.h * sy; }
@@ -131,7 +156,8 @@ function inside(px, py, poly) {
   return hit;
 }
 
-function hits(el, px, py, tolerance) {
+function hits(el, x, y, tolerance) {
+  const [px, py] = unrotate(el, x, y);
   if (el.type === 'text') {
     const b = bounds(el);
     return px >= b.x - tolerance && px <= b.x + b.w + tolerance && py >= b.y - tolerance && py <= b.y + b.h + tolerance;
@@ -174,6 +200,15 @@ function sketch(ctx, path, el) {
 }
 
 function drawElement(ctx, el) {
+  if (!el.angle) return paint(ctx, el);
+  const [cx, cy] = centerOf(localBounds(el));
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(el.angle); ctx.translate(-cx, -cy);
+  paint(ctx, el);
+  ctx.restore();
+}
+
+function paint(ctx, el) {
   ctx.strokeStyle = el.stroke; ctx.lineWidth = el.sw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (el.type === 'text') return drawText(ctx, el.text, el.x, el.y, el.size, el.stroke, 'left');
   if (el.type === 'pen') { // already hand drawn

@@ -25,6 +25,7 @@ let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
 let action = null, editor = null, saveTimer = 0, dirty = false, penSeen = false, spaceHeld = false;
 const pointers = new Map();
+let editing = false, lastTap = null; // editing: a selection made to change one thing, then back to the pen
 let smart = true;
 try { smart = localStorage.getItem('sketchpad:smart') !== 'off'; } catch {}
 
@@ -97,9 +98,30 @@ function resize() {
   canvas.width = innerWidth * r; canvas.height = innerHeight * r;
   render();
 }
+const isPath = el => PATHS.includes(el.type);
+const turnable = list => list.length === 1 && !isPath(list[0]); // one box or text: handles turn with it
+
 function handles() {
   const list = picked();
   if (!list.length || tool !== 'select') return [];
+  const rotator = () => {
+    const only = list[0];
+    if (turnable(list)) {
+      const b = localBounds(only), c = centerOf(b);
+      const [x, y] = rotatePoint([c[0], b.y - 32 / view.z], c, only.angle || 0);
+      return { x, y, rotate: true };
+    }
+    if (list.length === 1 && only.type !== 'pen') { // beside the middle of a line, clear of its ends
+      const a = only.points[0], z = only.points[only.points.length - 1];
+      const length = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1;
+      let nx = -(z[1] - a[1]) / length, ny = (z[0] - a[0]) / length;
+      if (ny > 0) { nx = -nx; ny = -ny; }
+      const path = trace(only), mid = resample(path, 3)[1];
+      return { x: mid[0] + nx * 40 / view.z, y: mid[1] + ny * 40 / view.z, rotate: true };
+    }
+    const b = unionBounds(list);
+    return { x: b.x + b.w / 2, y: b.y - 32 / view.z, rotate: true };
+  };
   if (list.length === 1 && (list[0].type === 'line' || list[0].type === 'arrow')) {
     const points = list[0].points, out = points.map(([x, y], i) => ({ x, y, end: i }));
     if (points.length === 2) { // drag the middle to bend a straight one
@@ -110,10 +132,12 @@ function handles() {
       const t = tipOf(list[0], end);
       out.push({ x: t.x + t.dx * 34 / view.z, y: t.y + t.dy * 34 / view.z, toggle: end, dx: t.dx, dy: t.dy, on: hasHead(list[0], end) });
     }
-    return out;
+    return [...out, rotator()];
   }
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  if (turnable(list)) return [...cornersOf(list[0]).map(([x, y], i) => ({ x, y, cx: corners[i][0], cy: corners[i][1] })), rotator()];
   const b = unionBounds(list);
-  return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([cx, cy]) => ({ x: b.x + cx * b.w, y: b.y + cy * b.h, cx, cy }));
+  return [...corners.map(([cx, cy]) => ({ x: b.x + cx * b.w, y: b.y + cy * b.h, cx, cy })), rotator()];
 }
 function render() {
   const r = devicePixelRatio || 1;
@@ -127,11 +151,18 @@ function render() {
   const z = view.z;
   ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 1 / z;
   if (selected.size) {
-    const b = unionBounds(picked());
-    ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
+    const list = picked(), b = unionBounds(list);
+    ctx.setLineDash([5 / z, 4 / z]);
+    if (turnable(list)) {
+      ctx.beginPath(); cornersOf(list[0]).forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y)); ctx.closePath(); ctx.stroke();
+    } else ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.setLineDash([]);
     for (const h of handles()) {
       ctx.fillStyle = h.on ? '#3b5bdb' : '#fff';
       ctx.beginPath(); ctx.arc(h.x, h.y, (h.toggle === undefined ? 6 : 11) / z, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (h.rotate) { // a small curved arrow marks the rotate handle
+        ctx.beginPath(); ctx.arc(h.x, h.y, 3.5 / z, -.3, Math.PI * 1.5); ctx.stroke();
+      }
       if (h.toggle === undefined) continue;
       const a = Math.atan2(h.dy, h.dx), r = 6 / z;
       ctx.beginPath();
@@ -148,11 +179,12 @@ function render() {
 
 /* ---------- pointer input ---------- */
 const world = e => [(e.clientX - view.x) / view.z, (e.clientY - view.y) / view.z];
+const itemAt = (x, y) => topHit(x, y) || textTarget(x, y);
 const boxBetween = (ax, ay, bx, by) => ({ x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) });
 const topHit = (x, y) => elements.findLast(el => hits(el, x, y, 8 / view.z));
 // For typing, anywhere inside a shape counts, even when it has no fill.
 const textTarget = (x, y) => elements.findLast(el => el.type === 'text' ? hits(el, x, y, 8 / view.z)
-  : BOXES.includes(el.type) && inside(x, y, outline(el)));
+  : BOXES.includes(el.type) && inside(...unrotate(el, x, y), outline(el)));
 
 function zoomAt(cx, cy, z) {
   z = Math.max(.1, Math.min(8, z));
@@ -179,11 +211,17 @@ canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'pen') penSeen = true;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  if (touches().length === 2 && action?.pointerType !== 'pen') { cancelAction(); action = { kind: 'pinch', last: pinchState() }; render(); return; }
+  if (touches().length === 2 && action?.pointerType !== 'pen') { lastTap = null; cancelAction(); action = { kind: 'pinch', last: pinchState() }; render(); return; }
   if (action) return;
 
   const [x, y] = world(e);
-  const base = { id: e.pointerId, pointerType: e.pointerType, x, y, sx: e.clientX, sy: e.clientY };
+  const base = { id: e.pointerId, pointerType: e.pointerType, x, y, sx: e.clientX, sy: e.clientY, time: e.timeStamp, far: 0 };
+  // Pressing outside a selection made for editing goes straight back to the pen.
+  if (tool === 'select' && editing && e.button === 0 && !spaceHeld && !(penSeen && e.pointerType === 'touch') &&
+      !handleAt(e, x, y) && !topHit(x, y) && !insideSelection(x, y)) {
+    setTool('pen');
+    base.leaving = true;
+  }
   // Once a stylus has been used, a finger only pans, so a resting palm cannot draw.
   if (tool === 'hand' || spaceHeld || e.button === 1 || (penSeen && e.pointerType === 'touch'))
     action = { ...base, kind: 'pan', vx: view.x, vy: view.y };
@@ -202,11 +240,23 @@ canvas.addEventListener('pointerdown', e => {
   render();
 });
 
+function handleAt(e, x, y) {
+  const near = h => Math.hypot(h.x - x, h.y - y);
+  return handles().filter(h => near(h) <= (e.pointerType === 'mouse' ? (h.toggle === undefined ? 9 : 12) : 20) / view.z)
+    .sort((a, b) => near(a) - near(b))[0];
+}
+function insideSelection(x, y) {
+  if (!selected.size) return false;
+  const list = picked();
+  if (turnable(list)) return inside(x, y, cornersOf(list[0]));
+  const b = unionBounds(list);
+  return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+}
+
 function startSelect(e, base) {
   const { x, y } = base;
-  const near = h => Math.hypot(h.x - x, h.y - y);
-  const handle = handles().filter(h => near(h) <= (e.pointerType === 'mouse' ? (h.toggle === undefined ? 9 : 12) : 20) / view.z)
-    .sort((a, b) => near(a) - near(b))[0];
+  base.had = selected.size > 0;
+  const handle = handleAt(e, x, y);
   if (handle && handle.toggle !== undefined) {
     const before = snapshot(), [line] = picked(), heads = [hasHead(line, 0), hasHead(line, 1)];
     heads[handle.toggle] = !heads[handle.toggle];
@@ -215,18 +265,17 @@ function startSelect(e, base) {
     return;
   }
   if (handle) {
-    action = { ...base, kind: handle.bend ? 'bend' : handle.end === undefined ? 'resize' : 'endpoint', handle, before: snapshot(),
-      from: unionBounds(picked()), originals: picked() };
+    const from = unionBounds(picked());
+    action = { ...base, kind: handle.rotate ? 'rotate' : handle.bend ? 'bend' : handle.end === undefined ? 'resize' : 'endpoint',
+      handle, before: snapshot(), from, originals: picked(),
+      pivot: turnable(picked()) ? centerOf(localBounds(picked()[0])) : centerOf(from) };
     return;
   }
   let hit = topHit(x, y);
-  if (!hit && !e.shiftKey && selected.size) {
-    const b = unionBounds(picked());
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) hit = picked()[0];
-  }
+  if (!hit && !e.shiftKey && insideSelection(x, y)) hit = picked()[0];
   if (!hit) {
     if (!e.shiftKey) selected.clear();
-    action = { ...base, kind: 'marquee', box: { x, y, w: 0, h: 0 }, keep: new Set(selected) };
+    action = { ...base, kind: 'marquee', box: { x, y, w: 0, h: 0 }, keep: new Set(selected), had: !!base.had };
   } else {
     if (e.shiftKey && selected.has(hit.id)) selected.delete(hit.id);
     else {
@@ -259,6 +308,7 @@ canvas.addEventListener('pointermove', e => {
     return zoomAt(now.cx, now.cy, view.z * now.d / last.d);
   }
   if (e.pointerId !== action.id) return;
+  action.far = Math.max(action.far, Math.hypot(e.clientX - action.sx, e.clientY - action.sy));
   let [x, y] = world(e);
   const dx = x - action.x, dy = y - action.y, { el } = action;
   switch (action.kind) {
@@ -277,8 +327,34 @@ canvas.addEventListener('pointermove', e => {
       action.moved = true;
       replace(action.originals.map(o => mapElement(o, action.from, { ...action.from, x: action.from.x + dx, y: action.from.y + dy })));
       break;
+    case 'rotate': {
+      const [cx, cy] = action.pivot, only = action.originals.length === 1 && action.originals[0];
+      let delta = Math.atan2(y - cy, x - cx) - Math.atan2(action.y - cy, action.x - cx);
+      const start = only && !isPath(only) ? only.angle || 0 : 0, quarter = Math.PI / 2;
+      let total = start + delta;
+      if (e.shiftKey) total = Math.round(total / (Math.PI / 12)) * (Math.PI / 12);
+      else if (Math.abs(total - Math.round(total / quarter) * quarter) < .07) total = Math.round(total / quarter) * quarter;
+      delta = total - start;
+      replace(action.originals.map(o => {
+        if (isPath(o)) return { ...o, points: o.points.map(p => rotatePoint(p, action.pivot, delta)) };
+        const b = localBounds(o), [mx, my] = rotatePoint(centerOf(b), action.pivot, delta);
+        return { ...o, x: mx - b.w / 2, y: my - b.h / 2, angle: (o.angle || 0) + delta };
+      }));
+      break;
+    }
     case 'resize': {
-      const { from, handle } = action;
+      const { handle } = action, only = action.originals[0];
+      if (turnable(action.originals)) { // work in the shape's own, unturned frame
+        const from = localBounds(only), c = centerOf(from), angle = only.angle || 0;
+        const [px, py] = rotatePoint([x, y], c, -angle);
+        const to = boxBetween(from.x + (1 - handle.cx) * from.w, from.y + (1 - handle.cy) * from.h, px, py);
+        to.w = Math.max(to.w, 4); to.h = Math.max(to.h, 4);
+        const next = mapElement({ ...only, angle: 0 }, from, to), size = localBounds(next);
+        const [mx, my] = rotatePoint(centerOf({ ...size, x: to.x, y: to.y }), c, angle);
+        replace([{ ...next, angle, x: mx - size.w / 2, y: my - size.h / 2 }]);
+        break;
+      }
+      const { from } = action;
       const ax = from.x + (1 - handle.cx) * from.w, ay = from.y + (1 - handle.cy) * from.h; // fixed corner
       const to = boxBetween(ax, ay, x, y);
       to.w = Math.max(to.w, 4); to.h = Math.max(to.h, 4);
@@ -323,10 +399,12 @@ function release(e) {
   if (e.type === 'pointercancel') { cancelAction(); render(); return; }
   const done = action;
   action = null;
+  if (isTap(done, e)) return tapped(done);
+  lastTap = null;
   if (done.kind === 'create') {
     const b = bounds(done.el);
     if (done.el.type !== 'pen' && Math.hypot(b.w, b.h) * view.z < 5) elements = elements.filter(x => x !== done.el);
-    else if (done.el.type !== 'pen') { selected = new Set([done.el.id]); setTool('select'); }
+    else if (done.el.type !== 'pen') edit(done.el.id);
   }
   if (done.kind === 'text') editText(textTarget(done.x, done.y), done.x, done.y);
   if (smart && done.kind === 'create' && done.el.type === 'pen') tidy(done.el, done.before);
@@ -364,14 +442,46 @@ function setSmart(on) {
   if (on) setTool('pen'); else refresh();
   toast(on ? 'Smart draw on: only recognised shapes are kept' : 'Smart draw off');
 }
+/* ---------- clicks: two select, three type ---------- */
+const isTap = (done, e) => !['text', 'erase', 'pan'].includes(done.kind) || (done.kind === 'pan' && penSeen && tool !== 'hand')
+  ? done.far < (e.pointerType === 'mouse' ? 5 : 10) && e.timeStamp - done.time < 350 &&
+    !['resize', 'rotate', 'endpoint', 'bend'].includes(done.kind) && tool !== 'eraser'
+  : false;
+
+function edit(id) {
+  setTool('select');
+  selected = new Set([id]);
+  editing = true;
+  render(); refresh();
+}
+
+function tapped(done) {
+  const again = lastTap && done.time - lastTap.time < 450 && Math.hypot(done.sx - lastTap.sx, done.sy - lastTap.sy) < 24;
+  const count = again ? lastTap.count + 1 : 1;
+  const tap = { time: done.time, sx: done.sx, sy: done.sy, count, dot: again ? lastTap.dot : null };
+  if (done.kind === 'create') {
+    elements = elements.filter(el => el !== done.el);
+    // With Smart draw off, a single click still makes a dot. A second click takes it back.
+    if (count === 1 && !smart && !done.leaving && done.el.type === 'pen') {
+      elements.push(done.el); commit(done.before); tap.dot = done.el.id;
+    }
+  } else if (done.before) elements = JSON.parse(done.before); // a click never nudges anything
+  if (count > 1 && tap.dot) {
+    elements = elements.filter(el => el.id !== tap.dot);
+    past.pop(); tap.dot = null; changed();
+  }
+  lastTap = tap;
+
+  const target = itemAt(done.x, done.y);
+  if (count === 3) { lastTap = null; editText(target, done.x, done.y); }
+  else if (count === 2 && target) edit(target.id);
+  else if (done.kind === 'marquee' && done.had) setTool('pen');
+  else if (done.kind === 'move' && target) { selected = new Set([target.id]); }
+  render(); refresh();
+}
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 
-canvas.addEventListener('dblclick', e => {
-  if (tool !== 'select') return;
-  const [x, y] = world(e);
-  editText(textTarget(x, y), x, y);
-});
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   if (editor) finishText();
@@ -402,6 +512,7 @@ function editText(target, x, y) {
       left: left * view.z + view.x + 'px', top: top * view.z + view.y + 'px',
       width: w * view.z + 'px', height: t.h * view.z + 'px', color: el.stroke,
       font: `${el.size * view.z}px/${LINE_HEIGHT} ${FONT}`, textAlign: box ? 'center' : 'left',
+      transform: `rotate(${el.angle || 0}rad)`,
     });
   };
   editor = { id: el.id, area, before };
@@ -425,13 +536,14 @@ function finishText() {
     elements = elements.map(e => e === el ? { ...el, text } : e);
     if (el.type === 'text' && !text) elements = elements.filter(e => e.id !== id);
   }
-  setTool('select');
+  setTool('pen');
   commit(before); render();
 }
 
 /* ---------- controls ---------- */
 function setTool(next) {
   tool = next;
+  editing = false;
   if (next !== 'select') selected.clear();
   canvas.style.cursor = next === 'select' ? 'default' : next === 'hand' ? 'grab' : next === 'text' ? 'text' : 'crosshair';
   render(); refresh();
@@ -493,7 +605,7 @@ addEventListener('keydown', e => {
   if (k === ' ' && !e.target.matches('button')) { e.preventDefault(); spaceHeld = true; }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelected(); }
   else if (k === 's') setSmart(!smart);
-  else if (k === 'escape') { $('drawer').hidden = true; selected.clear(); setTool('select'); }
+  else if (k === 'escape') { $('drawer').hidden = true; const back = editing ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
@@ -579,7 +691,7 @@ $('file').onchange = async () => {
 };
 
 /* ---------- start ---------- */
-addEventListener('resize', () => { finishText(); resize(); });
+addEventListener('resize', resize);
 addEventListener('pagehide', () => { finishText(); persist(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { finishText(); persist(); } });
 // If another tab saves the diagram open here, show the newer copy.

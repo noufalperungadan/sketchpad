@@ -37,7 +37,7 @@ function cleanElements(list) {
   const color = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   return (Array.isArray(list) ? list : []).flatMap(e => {
     if (!e || !color(e.stroke)) return [];
-    const el = { id: newId(), seed: num(e.seed) ? e.seed : newSeed(), type: e.type === 'rectangle' ? 'rounded' : e.type, stroke: e.stroke, fill: color(e.fill) ? e.fill : 'none',
+    const el = { id: newId(), angle: num(e.angle) ? e.angle : 0, seed: num(e.seed) ? e.seed : newSeed(), type: e.type === 'rectangle' ? 'rounded' : e.type, stroke: e.stroke, fill: color(e.fill) ? e.fill : 'none',
       sw: num(e.sw) ? Math.min(Math.max(e.sw, 1), 20) : 2, size: num(e.size) ? Math.min(Math.max(e.size, 8), 400) : 20,
       text: typeof e.text === 'string' ? e.text.slice(0, 5000) : '' };
     if (PATHS.includes(e.type)) {
