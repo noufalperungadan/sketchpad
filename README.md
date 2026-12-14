@@ -19,6 +19,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Select, move, resize, rotate, duplicate, delete, eraser, undo and redo
 - Coloured shapes are filled with scribbled strokes; the button beside the fill colours switches to a flat fill
 - Right-click (or press and hold) an item to duplicate or delete it
+- Change text size: select it, then scroll over it (mouse wheel or two fingers on a trackpad), tap A− / A+, or press [ and ]
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file

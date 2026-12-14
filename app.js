@@ -92,6 +92,29 @@ function duplicate() {
 }
 const picked = () => elements.filter(e => selected.has(e.id));
 
+/* ---------- text size ---------- */
+const hasText = el => el.type === 'text' || (BOXES.includes(el.type) && !!el.text);
+let sizing = null, scrolled = 0;
+
+function resizeText(steps) {
+  const list = picked().filter(hasText);
+  if (!list.length || action || editor) return;
+  const before = snapshot();
+  replace(list.map(el => {
+    const size = Math.max(10, Math.min(120, el.size + steps * 2)), next = { ...el, size };
+    if (el.type !== 'text') return next;
+    const a = localBounds(el), b = localBounds(next); // grow around the middle, not the corner
+    return { ...next, x: el.x + (a.w - b.w) / 2, y: el.y + (a.h - b.h) / 2 };
+  }));
+  if (before === snapshot()) return;
+  // A run of small steps, such as one swipe, is a single undo.
+  const same = sizing && performance.now() - sizing.time < 600 && past[past.length - 1] === sizing.before &&
+    sizing.ids === [...selected].join();
+  if (same) { future = []; changed(); } else commit(before);
+  sizing = { time: performance.now(), before: past[past.length - 1], ids: [...selected].join() };
+  render(); refresh();
+}
+
 /* ---------- rendering ---------- */
 function resize() {
   const r = devicePixelRatio || 1;
@@ -488,6 +511,15 @@ canvas.addEventListener('wheel', e => {
   if (editor) finishText();
   closeMenu();
   if (e.ctrlKey || e.metaKey) return zoomAt(e.clientX, e.clientY, view.z * Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100));
+  // Scrolling over selected text changes its size; anywhere else it moves the canvas.
+  const [x, y] = world(e);
+  if (tool === 'select' && picked().some(hasText) && insideSelection(x, y)) {
+    const pixels = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY; // some browsers count lines
+    scrolled += Math.max(-40, Math.min(40, pixels)); // one wheel notch is one step
+    const steps = Math.trunc(scrolled / 40);
+    if (steps) { scrolled -= steps * 40; resizeText(-steps); }
+    return;
+  }
   view.x -= e.deltaX; view.y -= e.deltaY; render();
 }, { passive: false });
 canvas.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
@@ -582,6 +614,7 @@ function refresh() {
     const on = !(picked()[0] || style).solid;
     fillToggle.classList.toggle('on', on); fillToggle.setAttribute('aria-pressed', on);
   }
+  $('smaller').hidden = $('bigger').hidden = !picked().some(hasText);
   $('dup').disabled = $('del').disabled = !selected.size;
   $('zoom').textContent = Math.round(view.z * 100) + '%';
 }
@@ -633,6 +666,8 @@ $('menuDel').onclick = () => {
 $('undo').onclick = () => travel(past, future);
 $('redo').onclick = () => travel(future, past);
 $('dup').onclick = duplicate;
+$('smaller').onclick = () => resizeText(-1);
+$('bigger').onclick = () => resizeText(1);
 $('del').onclick = removeSelected;
 $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
 
@@ -650,6 +685,8 @@ addEventListener('keydown', e => {
   if (e.altKey) return;
   if (k === ' ' && !e.target.matches('button')) { e.preventDefault(); spaceHeld = true; }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelected(); }
+  else if (k === '[') resizeText(-1);
+  else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'escape') { $('drawer').hidden = true; const back = editing ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
