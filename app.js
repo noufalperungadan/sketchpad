@@ -297,13 +297,12 @@ function release(e) {
     else if (done.el.type !== 'pen') { selected = new Set([done.el.id]); setTool('select'); }
   }
   if (done.kind === 'text') editText(textTarget(done.x, done.y), done.x, done.y);
-  if (done.before) commit(done.before);
-  // Committed as drawn first, so that one undo brings the original stroke back.
-  if (smart && done.kind === 'create' && done.el.type === 'pen') tidy(done.el);
+  if (smart && done.kind === 'create' && done.el.type === 'pen') tidy(done.el, done.before);
+  else if (done.before) commit(done.before);
   render(); refresh();
 }
-function tidy(stroke) {
-  const before = snapshot();
+/* Smart draw keeps shapes only: a stroke becomes one, or is removed. */
+function tidy(stroke, before) {
   const last = elements[elements.indexOf(stroke) - 1];
   const head = last?.type === 'line' && arrowHead(last.points, stroke.points, view.z);
   if (head) {
@@ -311,9 +310,13 @@ function tidy(stroke) {
     replace([{ ...last, type: 'arrow', points: head }]);
   } else {
     const shape = recognize(stroke.points, view.z);
-    if (!shape) return;
     const { points, ...keep } = stroke;
-    replace([{ ...keep, ...shape }]);
+    if (shape) replace([{ ...keep, ...shape }]);
+    else {
+      elements = elements.filter(e => e !== stroke);
+      const b = bounds(stroke);
+      if (Math.hypot(b.w, b.h) * view.z > 10) toast('Shape not recognised. Try drawing it again.');
+    }
   }
   commit(before);
 }
@@ -321,7 +324,7 @@ function setSmart(on) {
   smart = on;
   try { localStorage.setItem('sketchpad:smart', on ? 'on' : 'off'); } catch {}
   if (on) setTool('pen'); else refresh();
-  toast(on ? 'Smart draw on: rough shapes become clean ones' : 'Smart draw off');
+  toast(on ? 'Smart draw on: only recognised shapes are kept' : 'Smart draw off');
 }
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
