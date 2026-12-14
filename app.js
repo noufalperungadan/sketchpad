@@ -24,6 +24,8 @@ let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
 let action = null, editor = null, saveTimer = 0, dirty = false, penSeen = false, spaceHeld = false;
 const pointers = new Map();
+let smart = true;
+try { smart = localStorage.getItem('sketchpad:smart') !== 'off'; } catch {}
 
 /* ---------- documents ---------- */
 function openDoc(next) {
@@ -296,7 +298,30 @@ function release(e) {
   }
   if (done.kind === 'text') editText(textTarget(done.x, done.y), done.x, done.y);
   if (done.before) commit(done.before);
+  // Committed as drawn first, so that one undo brings the original stroke back.
+  if (smart && done.kind === 'create' && done.el.type === 'pen') tidy(done.el);
   render(); refresh();
+}
+function tidy(stroke) {
+  const before = snapshot();
+  const last = elements[elements.indexOf(stroke) - 1];
+  const head = last?.type === 'line' && arrowHead(last.points, stroke.points, view.z);
+  if (head) {
+    elements = elements.filter(e => e !== stroke);
+    replace([{ ...last, type: 'arrow', points: head }]);
+  } else {
+    const shape = recognize(stroke.points, view.z);
+    if (!shape) return;
+    const { points, ...keep } = stroke;
+    replace([{ ...keep, ...shape }]);
+  }
+  commit(before);
+}
+function setSmart(on) {
+  smart = on;
+  try { localStorage.setItem('sketchpad:smart', on ? 'on' : 'off'); } catch {}
+  if (on) setTool('pen'); else refresh();
+  toast(on ? 'Smart draw on: rough shapes become clean ones' : 'Smart draw off');
 }
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
@@ -381,7 +406,10 @@ function applyStyle(patch) {
   refresh();
 }
 function refresh() {
-  for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === tool);
+  for (const b of $('tools').querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === tool);
+  const toggle = $('tools').querySelector('.smart');
+  toggle.classList.toggle('on', smart);
+  toggle.setAttribute('aria-pressed', smart);
   for (const [id, prop] of [['strokes', 'stroke'], ['fills', 'fill'], ['widths', 'sw']])
     for (const b of $(id).children) b.classList.toggle('on', b.dataset.value === String((picked()[0] || style)[prop]));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length;
@@ -398,6 +426,8 @@ function makeButton(parent, html, label, data, onClick) {
 }
 for (const [name, key, path] of TOOLS)
   makeButton($('tools'), icon(path), `${name} (${key})`, { tool: name }, () => { finishText(); setTool(name); });
+makeButton($('tools'), '✨ Smart', 'Smart draw (S)', {}, () => { finishText(); setSmart(!smart); });
+$('tools').lastChild.className = 'smart';
 for (const c of STROKES) makeButton($('strokes'), `<span class="swatch" style="background:${c}"></span>`, 'Line color ' + c, { value: c }, () => applyStyle({ stroke: c }));
 for (const c of FILLS) makeButton($('fills'), c === 'none' ? '<span class="swatch none"></span>' : `<span class="swatch" style="background:${c}"></span>`, c === 'none' ? 'No fill' : 'Fill ' + c, { value: c }, () => applyStyle({ fill: c }));
 for (const w of WIDTHS) makeButton($('widths'), `<span style="display:inline-block;width:20px;height:${w}px;background:currentColor;vertical-align:middle;border-radius:4px"></span>`, 'Line width ' + w, { value: w }, () => applyStyle({ sw: w }));
@@ -421,6 +451,7 @@ addEventListener('keydown', e => {
   if (e.altKey) return;
   if (k === ' ' && !e.target.matches('button')) { e.preventDefault(); spaceHeld = true; }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelected(); }
+  else if (k === 's') setSmart(!smart);
   else if (k === 'escape') { $('drawer').hidden = true; selected.clear(); setTool('select'); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });

@@ -11,6 +11,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Features
 - Rectangle, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes (double-click)
+- Smart draw (S): a rough freehand rectangle, diamond, ellipse, line or arrow becomes a clean shape; undo once to keep the original
 - Select, move, resize, duplicate, delete, eraser, undo and redo
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
@@ -18,10 +19,11 @@ Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Shortcuts
 V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
-Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
+S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
 
 ## Files
 - `shapes.js`: geometry and drawing
+- `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
 - `storage.js`: saving and file validation
 - `app.js`: tools, input and interface
 
