@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sketchpad</title>
+<meta name="claude:search" content="Sketchpad is a simple diagram and whiteboard drawing tool. Draw rectangles, diamonds, ellipses, arrows, lines, freehand strokes and text on a large canvas, keep several diagrams, and export them.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="board" aria-label="Drawing canvas"></canvas>
+
+<header class="bar top-left">
+  <button id="btnList" title="Your diagrams">☰</button>
+  <input id="name" aria-label="Diagram name" maxlength="80">
+</header>
+
+<nav class="bar tools" id="tools" aria-label="Tools"></nav>
+
+<div class="bar styles" id="styles">
+  <div class="group" id="strokes" aria-label="Line color"></div>
+  <div class="group" id="fills" aria-label="Fill color"></div>
+  <div class="group" id="widths" aria-label="Line width"></div>
+</div>
+
+<div class="bar actions">
+  <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+  <button id="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+  <button id="dup" title="Duplicate (Ctrl+D)">⧉</button>
+  <button id="del" title="Delete (Del)">🗑</button>
+  <button id="zoom" title="Reset zoom">100%</button>
+</div>
+
+<aside id="drawer" hidden>
+  <div class="row"><strong>Your diagrams</strong><button id="close" title="Close">✕</button></div>
+  <button id="new" class="wide">+ New diagram</button>
+  <ul id="list"></ul>
+  <hr>
+  <button id="png" class="wide">Export as PNG</button>
+  <button id="save" class="wide">Export as file</button>
+  <button id="open" class="wide">Import file</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <p class="note">Diagrams are saved in this browser only. Export a file to back one up or move it to another device.</p>
+</aside>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="shapes.js"></script>
+<script src="storage.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

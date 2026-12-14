@@ -1,0 +1,32 @@
+# Sketchpad
+
+A small diagram and whiteboard tool for laptops and tablets. Plain HTML, CSS and JavaScript: no libraries, no build step, no server.
+
+## Run it
+Open `index.html` in a browser, or serve the folder:
+
+    python3 -m http.server 8000
+
+Any static host (for example GitHub Pages) can serve it as it is.
+
+## Features
+- Rectangle, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes (double-click)
+- Select, move, resize, duplicate, delete, eraser, undo and redo
+- Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
+- Several diagrams, autosaved in the browser
+- Export as PNG or as a `.json` file, and import that file
+
+## Shortcuts
+V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
+Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
+
+## Files
+- `shapes.js`: geometry and drawing
+- `storage.js`: saving and file validation
+- `app.js`: tools, input and interface
+
+## Data
+Diagrams stay in the browser that made them. Nothing is uploaded.
+
+## License
+Not chosen yet. Add a `LICENSE` file before publishing if others may reuse the code.
