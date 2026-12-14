@@ -10,15 +10,16 @@ Open `index.html` in a browser, or serve the folder:
 Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Features
-- Rectangle, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes (double-click)
-- Smart draw (S): a rough freehand rectangle, diamond, ellipse, line or arrow becomes a clean shape; any other stroke is removed. Turn it off to draw freehand
+- Rectangle, square, rounded rectangle, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes (double-click)
+- Smart draw (S): a rough freehand rectangle, square, rounded rectangle, diamond, ellipse, line, or straight, curved or right-angled arrow becomes a clean shape; any other stroke is removed. Turn it off to draw freehand
+- Bend a straight arrow or line by dragging its middle handle
 - Select, move, resize, duplicate, delete, eraser, undo and redo
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file
 
 ## Shortcuts
-V select, H hand, R rectangle, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
+V select, H hand, R rectangle, Q square, U rounded, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
 S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
 
 ## Files

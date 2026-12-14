@@ -25,7 +25,31 @@ const oval = (w, h) => Array.from({ length: 41 }, (_, i) => {
   return [w / 2 + Math.cos(a) * w / 2, h / 2 + Math.sin(a) * h / 2];
 });
 const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h], [0, 4]];
+/* Rounded rectangle, a bent path, and a head drawn on the end of a path. */
+const rounded = (w, h, r) => {
+  const corner = (cx, cy, from) => Array.from({ length: 7 }, (_, i) => {
+    const a = (from + i / 6) * Math.PI / 2;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  });
+  const p = [...corner(w - r, r, -1), ...corner(w - r, h - r, 0), ...corner(r, h - r, 1), ...corner(r, r, 2)];
+  return [...p, p[0]];
+};
+const withHead = path => {
+  const [bx, by] = path[path.length - 1], [ax, ay] = path[path.length - 2], a = Math.atan2(by - ay, bx - ax);
+  const barb = d => [bx - 32 * Math.cos(a + d), by - 32 * Math.sin(a + d)];
+  return [...path, barb(.6), [bx, by], barb(-.6)];
+};
+const arc = (r, from, to) => Array.from({ length: 25 }, (_, i) => {
+  const a = from + (to - from) * i / 24;
+  return [r * Math.cos(a), r * Math.sin(a)];
+});
 const cases = {
+  'rounded rectangle': ['rounded', () => stroke(rounded(240, 130, 32), 2)],
+  'rounded square': ['rounded', () => stroke(rounded(160, 160, 36), 2)],
+  'curved arrow': ['arrow', () => stroke(withHead(arc(150, Math.PI, Math.PI * 1.75)), 2)],
+  'half-circle arrow': ['arrow', () => stroke(withHead(arc(100, Math.PI, Math.PI * 2)), 2)],
+  'right-angle arrow': ['arrow', () => stroke(withHead([[0, 0], [0, 140], [180, 140]]), 2)],
+  'two-turn arrow': ['arrow', () => stroke(withHead([[0, 0], [110, 0], [110, 130], [220, 130]]), 2)],
   'square': ['rectangle', () => stroke(rect(160, 160))],
   'wide rectangle': ['rectangle', () => stroke(rect(260, 100))],
   'slightly tilted square': ['rectangle', () => stroke(rect(160, 160), 2, .07)],

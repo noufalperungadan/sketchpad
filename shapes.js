@@ -1,5 +1,5 @@
 /* Geometry and drawing for every element type. No dependencies. */
-const BOXES = ['rectangle', 'diamond', 'ellipse'];
+const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse'];
 const PATHS = ['line', 'arrow', 'pen'];
 const FONT = 'system-ui, sans-serif';
 const LINE_HEIGHT = 1.25;
@@ -11,10 +11,28 @@ function textSize(text, size) {
   return { w: Math.max(...lines.map(l => measurer.measureText(l).width)), h: lines.length * size * LINE_HEIGHT };
 }
 
+const cornerRadius = (w, h, ratio = .22) => Math.min(Math.abs(w), Math.abs(h), 180) * ratio;
+
+/* The points a line, arrow or pen stroke passes through. Curved ones are a smooth spline. */
+function trace(el) {
+  const p = el.points;
+  if (!el.curve || p.length < 3) return p;
+  const out = [p[0]];
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], d = p[i + 2] || c;
+    for (let k = 1; k <= 16; k++) {
+      const t = k / 16;
+      out.push([0, 1].map(j => .5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t +
+        (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t)));
+    }
+  }
+  return out;
+}
+
 function bounds(el) {
   if (PATHS.includes(el.type)) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-    for (const [x, y] of el.points) {
+    for (const [x, y] of trace(el)) {
       x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y);
     }
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
@@ -52,6 +70,15 @@ function segmentDistance(px, py, [ax, ay], [bx, by]) {
 
 function outline(el) {
   const { x, y, w, h } = el;
+  if (el.type === 'rounded') {
+    const r = cornerRadius(w, h, el.ratio);
+    const corners = [[x + w - r, y + r, -1], [x + w - r, y + h - r, 0], [x + r, y + h - r, 1], [x + r, y + r, 2]];
+    const points = corners.flatMap(([cx, cy, quarter]) => Array.from({ length: 9 }, (_, i) => {
+      const a = (quarter + i / 8) * Math.PI / 2;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    }));
+    return [...points, points[0]];
+  }
   if (el.type === 'rectangle') return [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
   if (el.type === 'diamond') return [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2], [x + w / 2, y]];
   return Array.from({ length: 49 }, (_, i) => {
@@ -74,7 +101,7 @@ function hits(el, px, py, tolerance) {
     const b = bounds(el);
     return px >= b.x - tolerance && px <= b.x + b.w + tolerance && py >= b.y - tolerance && py <= b.y + b.h + tolerance;
   }
-  const points = PATHS.includes(el.type) ? el.points : outline(el);
+  const points = PATHS.includes(el.type) ? trace(el) : outline(el);
   if (BOXES.includes(el.type) && (el.fill !== 'none' || el.text) && inside(px, py, points)) return true;
   return points.some((p, i) => segmentDistance(px, py, p, points[i + 1] || p) <= tolerance + el.sw / 2);
 }
@@ -85,6 +112,7 @@ function drawElement(ctx, el) {
   ctx.beginPath();
   if (el.type === 'rectangle') ctx.rect(el.x, el.y, el.w, el.h);
   else if (el.type === 'ellipse') ctx.ellipse(el.x + el.w / 2, el.y + el.h / 2, Math.abs(el.w / 2), Math.abs(el.h / 2), 0, 0, Math.PI * 2);
+  else if (el.type === 'rounded') ctx.roundRect(el.x, el.y, el.w, el.h, cornerRadius(el.w, el.h));
   else if (el.type === 'diamond') { outline(el).forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); }
   else {
     const p = el.points;
@@ -93,12 +121,13 @@ function drawElement(ctx, el) {
     else if (el.type === 'pen') {
       for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(...p[i], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
       ctx.lineTo(...p[p.length - 1]);
-    } else ctx.lineTo(...p[1]);
+    } else for (const q of trace(el).slice(1)) ctx.lineTo(...q);
   }
   if (BOXES.includes(el.type) && el.fill !== 'none') { ctx.fillStyle = el.fill; ctx.fill(); }
   ctx.stroke();
   if (el.type === 'arrow') {
-    const [[ax, ay], [bx, by]] = el.points;
+    const path = trace(el), [bx, by] = path[path.length - 1];
+    const [ax, ay] = path.findLast(([x, y]) => Math.hypot(bx - x, by - y) > 1) || path[0];
     const angle = Math.atan2(by - ay, bx - ax), head = 10 + el.sw * 2;
     ctx.beginPath();
     ctx.moveTo(bx - head * Math.cos(angle - .45), by - head * Math.sin(angle - .45));

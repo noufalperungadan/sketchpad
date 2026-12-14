@@ -6,6 +6,8 @@ const TOOLS = [
   ['select', 'V', 'M5 3l14 8-6 1.5L10 19z'],
   ['hand', 'H', 'M8 12V5.5a1.5 1.5 0 013 0V11V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6 7-3 0-4-1.5-7-7-1-2 1-3 2.5-1L8 15z'],
   ['rectangle', 'R', 'M4 6h16v12H4z'],
+  ['square', 'Q', 'M6 6h12v12H6z'],
+  ['rounded', 'U', 'M8 6h8a4 4 0 014 4v4a4 4 0 01-4 4H8a4 4 0 01-4-4v-4a4 4 0 014-4z'],
   ['diamond', 'D', 'M12 3l9 9-9 9-9-9z'],
   ['ellipse', 'O', 'M3 12a9 7 0 1018 0a9 7 0 10-18 0'],
   ['arrow', 'A', 'M5 19L19 5M9 5h10v10'],
@@ -99,8 +101,14 @@ function resize() {
 function handles() {
   const list = picked();
   if (!list.length || tool !== 'select') return [];
-  if (list.length === 1 && (list[0].type === 'line' || list[0].type === 'arrow'))
-    return list[0].points.map(([x, y], i) => ({ x, y, end: i }));
+  if (list.length === 1 && (list[0].type === 'line' || list[0].type === 'arrow')) {
+    const points = list[0].points, out = points.map(([x, y], i) => ({ x, y, end: i }));
+    if (points.length === 2) { // drag the middle to bend a straight one
+      const [a, b] = points;
+      out.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, bend: true });
+    }
+    return out;
+  }
   const b = unionBounds(list);
   return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([cx, cy]) => ({ x: b.x + cx * b.w, y: b.y + cy * b.h, cx, cy }));
 }
@@ -174,10 +182,10 @@ canvas.addEventListener('pointerdown', e => {
   else if (tool === 'eraser') { action = { ...base, kind: 'erase', before: snapshot() }; erase(x, y); }
   else if (tool === 'text') action = { ...base, kind: 'text' };
   else {
-    const el = { id: newId(), type: tool, ...style, size: 20, text: '' };
+    const el = { id: newId(), type: tool === 'square' ? 'rectangle' : tool, ...style, size: 20, text: '' };
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
     else Object.assign(el, { x, y, w: 0, h: 0 });
-    action = { ...base, kind: 'create', el, before: snapshot() };
+    action = { ...base, kind: 'create', el, before: snapshot(), square: tool === 'square' };
     selected.clear();
     elements.push(el);
   }
@@ -188,7 +196,7 @@ function startSelect(e, base) {
   const { x, y } = base;
   const handle = handles().find(h => Math.hypot(h.x - x, h.y - y) <= (e.pointerType === 'mouse' ? 9 : 20) / view.z);
   if (handle) {
-    action = { ...base, kind: handle.end === undefined ? 'resize' : 'endpoint', handle, before: snapshot(),
+    action = { ...base, kind: handle.bend ? 'bend' : handle.end === undefined ? 'resize' : 'endpoint', handle, before: snapshot(),
       from: unionBounds(picked()), originals: picked() };
     return;
   }
@@ -241,7 +249,7 @@ canvas.addEventListener('pointermove', e => {
       if (el.type === 'pen') for (const c of (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e])) el.points.push(world(c));
       else if (el.points) el.points[1] = e.shiftKey ? snapAngle(action.x, action.y, x, y) : [x, y];
       else {
-        if (e.shiftKey) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * Math.sign(dx); y = action.y + s * Math.sign(dy); }
+        if (e.shiftKey || action.square) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * (Math.sign(dx) || 1); y = action.y + s * (Math.sign(dy) || 1); }
         Object.assign(el, boxBetween(action.x, action.y, x, y));
       }
       break;
@@ -260,9 +268,14 @@ canvas.addEventListener('pointermove', e => {
     }
     case 'endpoint': {
       const o = action.originals[0], points = o.points.map(q => [...q]);
-      const other = points[1 - action.handle.end];
+      const other = points[action.handle.end ? action.handle.end - 1 : 1];
       points[action.handle.end] = e.shiftKey ? snapAngle(...other, x, y) : [x, y];
       replace([{ ...o, points }]);
+      break;
+    }
+    case 'bend': {
+      const o = action.originals[0], [a, b] = o.points;
+      replace([{ ...o, curve: true, points: [a, [x, y], b] }]);
       break;
     }
     case 'marquee':
@@ -304,7 +317,7 @@ function release(e) {
 /* Smart draw keeps shapes only: a stroke becomes one, or is removed. */
 function tidy(stroke, before) {
   const last = elements[elements.indexOf(stroke) - 1];
-  const head = last?.type === 'line' && arrowHead(last.points, stroke.points, view.z);
+  const head = last?.type === 'line' && last.points.length === 2 && arrowHead(last.points, stroke.points, view.z);
   if (head) {
     elements = elements.filter(e => e !== stroke);
     replace([{ ...last, type: 'arrow', points: head }]);
