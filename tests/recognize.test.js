@@ -43,7 +43,21 @@ const arc = (r, from, to) => Array.from({ length: 25 }, (_, i) => {
   const a = from + (to - from) * i / 24;
   return [r * Math.cos(a), r * Math.sin(a)];
 });
+/* A head of any size, with one or two barbs, on the end of a path. */
+const smallHead = (path, size, barbs = 2, spread = .6) => {
+  const [bx, by] = path[path.length - 1], [ax, ay] = path[path.length - 2], a = Math.atan2(by - ay, bx - ax);
+  const barb = d => [bx - size * Math.cos(a + d), by - size * Math.sin(a + d)];
+  return barbs === 1 ? [...path, barb(spread)] : [...path, barb(spread), [bx, by], barb(-spread)];
+};
 const cases = {
+  'long curve, small head': ['arrow', () => stroke(smallHead(arc(300, Math.PI, Math.PI * 1.6), 18), 1.5)],
+  'long elbow, small head': ['arrow', () => stroke(smallHead([[0, 0], [0, 260], [330, 260]], 18), 1.5)],
+  'long line, small head': ['arrow', () => stroke(smallHead([[0, 0], [420, 30]], 18), 1.5)],
+  'curve, one barb': ['arrow', () => stroke(smallHead(arc(160, Math.PI, Math.PI * 1.7), 26, 1), 1.5)],
+  'curve, wide head': ['arrow', () => stroke(smallHead(arc(160, Math.PI, Math.PI * 1.7), 28, 2, 1.1), 1.5)],
+  'short curve': ['arrow', () => stroke(smallHead(arc(70, Math.PI, Math.PI * 1.7), 20), 1)],
+  'angled bend arrow': ['arrow', () => stroke(smallHead([[0, 0], [140, 100], [300, 40]], 28), 1.5)],
+  'curve without head': ['line', () => stroke(arc(180, Math.PI, Math.PI * 1.7), 2)],
   'rounded rectangle': ['rounded', () => stroke(rounded(240, 130, 32), 2)],
   'rounded square': ['rounded', () => stroke(rounded(160, 160, 36), 2)],
   'curved arrow': ['arrow', () => stroke(withHead(arc(150, Math.PI, Math.PI * 1.75)), 2)],
@@ -60,9 +74,9 @@ const cases = {
   'arrow, one stroke': ['arrow', () => stroke([[0, 0], [200, 0], [165, -28], [200, 0], [165, 28]], 2)],
   'arrow, triangle head': ['arrow', () => stroke([[0, 200], [0, 0], [-22, 34], [22, 34], [0, 0]], 2)],
   'triangle (unsupported)': [null, () => stroke([[80, 0], [160, 140], [0, 140], [78, 3]])],
-  'S curve': [null, () => stroke([[100, 0], [20, 20], [100, 90], [20, 160]])],
+  'S curve (kept as a bent line)': ['line', () => stroke([[100, 0], [20, 20], [100, 90], [20, 160]])],
   'zigzag': [null, () => stroke([[0, 0], [40, 80], [80, 0], [120, 80], [160, 0]])],
-  'right angle': [null, () => stroke([[0, 0], [0, 150], [150, 150]])],
+  'right angle': ['line', () => stroke([[0, 0], [0, 150], [150, 150]])],
   'small letter o': [null, () => stroke(oval(18, 20), 1)],
 };
 
@@ -73,16 +87,22 @@ for (const [name, [expected, make]] of Object.entries(cases)) {
   console.log(`${String(right / 2).padStart(5)}%  ${name}`);
   if (right < 180) failed++;
 }
-const line = [[0, 0], [200, 0]];
+const line = [[0, 0], [200, 0]], curve = arc(150, Math.PI, Math.PI * 1.7);
+const [cx, cy] = curve[curve.length - 1];
 const heads = {
-  'head at the end': [true, [[170, -25], [200, 0], [170, 25]]],
-  'head at the start': [true, [[30, -25], [0, 0], [30, 25]]],
-  'cross stroke': [false, [[190, -30], [192, 0], [194, 30]]],
-  'V in the middle': [false, [[80, -25], [100, 0], [80, 25]]],
+  'V at the end': [line, 1, [[170, -25], [200, 0], [170, 25]]],
+  'V at the start': [line, 0, [[30, -25], [0, 0], [30, 25]]],
+  'small V': [line, 1, [[186, -12], [200, 0], [186, 12]]],
+  'one barb': [line, 1, [[200, 0], [176, -20]]],
+  'V on a curve': [curve, 1, smallHead(curve, 26).slice(-3).map((p, i) => i === 1 ? [cx, cy] : p)],
+  'cross stroke': [line, null, [[190, -30], [192, 0], [194, 30]]],
+  'V in the middle': [line, null, [[80, -25], [100, 0], [80, 25]]],
+  'next line continuing on': [line, null, [[205, 0], [300, 60]]],
 };
-for (const [name, [expected, corners]] of Object.entries(heads)) {
+heads['V on a curve'][2] = (() => { const h = smallHead(curve, 26); return [h[h.length - 3], h[h.length - 2], h[h.length - 1]]; })();
+for (const [name, [target, expected, corners]] of Object.entries(heads)) {
   let right = 0;
-  for (let i = 0; i < 200; i++) if (!!context.arrowHead(line, stroke(corners, 1.5)) === expected) right++;
+  for (let i = 0; i < 200; i++) if (context.arrowHead(target, stroke(corners, 1)) === expected) right++;
   console.log(`${String(right / 2).padStart(5)}%  two-stroke arrow: ${name}`);
   if (right < 180) failed++;
 }

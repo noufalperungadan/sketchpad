@@ -11,7 +11,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Features
 - Rectangle, square, rounded rectangle, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes (double-click)
-- Smart draw (S): a rough freehand rectangle, square, rounded rectangle, diamond, ellipse, line, or straight, curved or right-angled arrow becomes a clean shape; any other stroke is removed. Turn it off to draw freehand
+- Smart draw (S): a rough freehand rectangle, square, rounded rectangle, diamond, ellipse, line, or straight, curved or right-angled arrow becomes a clean shape; a curved or bent stroke becomes a bent line, and a head can be drawn with it or just after it; any other stroke is removed. Turn it off to draw freehand
 - Bend a straight arrow or line by dragging its middle handle
 - Select, move, resize, duplicate, delete, eraser, undo and redo
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)

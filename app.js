@@ -317,10 +317,13 @@ function release(e) {
 /* Smart draw keeps shapes only: a stroke becomes one, or is removed. */
 function tidy(stroke, before) {
   const last = elements[elements.indexOf(stroke) - 1];
-  const head = last?.type === 'line' && last.points.length === 2 && arrowHead(last.points, stroke.points, view.z);
-  if (head) {
+  const open = last?.type === 'line' || last?.type === 'arrow';
+  const end = open ? arrowHead(trace(last), stroke.points, view.z) : null;
+  if (end !== null && (last.type === 'line' || end === 1)) {
+    // A head for the line just drawn (or the second barb of an arrow that already has one).
     elements = elements.filter(e => e !== stroke);
-    replace([{ ...last, type: 'arrow', points: head }]);
+    if (last.type === 'line')
+      replace([{ ...last, type: 'arrow', points: end ? last.points : [...last.points].reverse() }]);
   } else {
     const shape = recognize(stroke.points, view.z);
     const { points, ...keep } = stroke;

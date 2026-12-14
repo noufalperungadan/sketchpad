@@ -43,20 +43,91 @@ function recognizeClosed(pts, box, zoom) {
     return { shape, error: Math.max(there, back) / small };
   })).sort((a, b) => a.error - b.error);
   const best = fits[0], rival = fits.find(f => FAMILY[f.shape.type] !== FAMILY[best.shape.type]);
-  if (best.error >= .075 || rival.error - best.error <= .008) return null;
-
-  let { type, x, y, w, h } = best.shape;
-  if (FAMILY[type] === 'box') {
-    // Sharp or rounded: how close does the stroke come to the four corners?
+  if (best.error >= .075) return null;
+  // How far the stroke stays from the corners of its box: none if sharp, a little if rounded, most if oval.
+  const cornerGap = ({ x, y, w, h }) => {
     const gaps = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
       .map(c => Math.min(...pts.map(p => distance(p, c)))).sort((a, b) => a - b);
-    type = (gaps[1] + gaps[2]) / 2 > Math.min(w, h, 180) * .065 ? 'rounded' : 'rectangle';
+    return (gaps[1] + gaps[2]) / 2 / Math.min(w, h, 180);
+  };
+  let chosen = best.shape;
+  if (rival.error - best.error <= .008) { // too close to call by outline alone
+    const pair = [best.shape, rival.shape];
+    const oval = pair.find(f => f.type === 'ellipse'), other = pair.find(f => FAMILY[f.type] === 'box');
+    if (!oval || !other) return null;
+    chosen = cornerGap(other) > .14 ? oval : other;
+  }
+
+  let { type, x, y, w, h } = chosen;
+  // Sharp or rounded corners?
+  if (FAMILY[type] === 'box') {
+    const gap = cornerGap(chosen); // corners cut this deeply mean a circle or oval
+    type = gap > .14 ? 'ellipse' : gap > .07 ? 'rounded' : 'rectangle';
   }
   if (Math.abs(w - h) < Math.max(w, h) * .12) { // nearly equal sides: a square or circle
     const side = (w + h) / 2;
     x += (w - side) / 2; y += (h - side) / 2; w = h = side;
   }
   return { type, x, y, w, h };
+}
+
+
+/* The body of a bent line or arrow: right-angled, angled or smoothly curved. */
+function bentShaft(shaft) {
+  const length = pathLength(shaft);
+  const right = elbow(shaft, length);
+  if (right) return { points: right, curve: false };
+  const smooth = resample(shaft, 24);
+  let total = 0;
+  for (let k = 1; k < smooth.length - 1; k++) total += turn(smooth[k - 1], smooth[k], smooth[k + 1]);
+  if (total > 6) return null; // loops and scribbles
+  // The sharpest turn over a short stretch tells a corner from a curve.
+  const sharpest = Math.max(...smooth.slice(3, -3).map((p, k) => turn(smooth[k], p, smooth[k + 6])));
+  if (sharpest > .8) {
+    const corners = simplify(shaft, length * .06);
+    const legs = corners.slice(1).map((c, i) => distance(corners[i], c));
+    if (corners.length <= 4 && legs.every(l => l >= length * .15)) return { points: corners, curve: false };
+    if (sharpest > 1.25) return null;
+  }
+  return { points: resample(shaft, 7), curve: true };
+}
+
+const isStraight = part => {
+  const chord = distance(part[0], part[part.length - 1]);
+  return straight(part, chord * .07) && pathLength(part) < chord * 1.2;
+};
+
+/* An arrow drawn in one stroke: the shaft, then a head of one or two barbs. */
+function headedArrow(points, zoom) {
+  // Closely spaced points, so that even a small head is visible.
+  const pts = resample(points, Math.max(32, Math.min(500, Math.round(pathLength(points) * zoom / 3))));
+  const step = pathLength(pts) / (pts.length - 1);
+  for (let i = Math.max(8, Math.floor(pts.length * .3)); i < pts.length - 3; i++) {
+    const tip = pts[i];
+    if (turn(pts[i - 3], tip, pts[i + 3]) < 1.7) continue; // the head starts where the stroke doubles back
+    const length = step * i, size = distance(pts[i - 8], tip) || 1;
+    const dx = (tip[0] - pts[i - 8][0]) / size, dy = (tip[1] - pts[i - 8][1]) / size;
+    const head = pts.slice(i), reach = Math.min(length * .5, Math.max(60 / zoom, length * .3));
+    const along = head.map(p => (p[0] - tip[0]) * dx + (p[1] - tip[1]) * dy);
+    const spread = Math.max(...head.map(p => Math.abs((p[1] - tip[1]) * dx - (p[0] - tip[0]) * dy)));
+    if (length * zoom < 40 || pathLength(head) * zoom < 12 || spread * zoom < 5 || Math.min(...along) * zoom > -6 ||
+        Math.max(...along) > Math.max(10 / zoom, length * .04) || !head.every(p => distance(p, tip) <= reach)) continue;
+    const shaft = pts.slice(0, i + 1);
+    const body = isStraight(shaft) ? { points: [shaft[0], tip], curve: false } : bentShaft(shaft);
+    if (body) return { type: 'arrow', ...body };
+  }
+  return null;
+}
+
+/* A line without a head, straight or bent. A head can be added with the next stroke. */
+function openLine(pts, zoom) {
+  const a = pts[0], b = pts[pts.length - 1];
+  const length = pathLength(pts);
+  if (isStraight(pts)) return distance(a, b) * zoom >= 40 ? { type: 'line', points: [a, b], curve: false } : null;
+  const diagonal = Math.hypot(...[0, 1].map(j => Math.max(...pts.map(p => p[j])) - Math.min(...pts.map(p => p[j]))));
+  if (distance(a, b) < diagonal * .25 || length * zoom < 80) return null;
+  const body = bentShaft(pts);
+  return body ? { type: 'line', ...body } : null;
 }
 
 const turn = (a, b, c) => {
@@ -92,58 +163,10 @@ function elbow(shaft, length) {
   return out;
 }
 
-/* An arrow drawn in one stroke along a bend: the shaft, then the head. */
-function bentArrow(pts, zoom) {
-  const step = pathLength(pts) / (pts.length - 1);
-  // The head starts where the stroke first doubles back on itself.
-  for (let i = Math.floor(pts.length * .35); i < pts.length - 3; i++) {
-    if (turn(pts[i - 3], pts[i], pts[i + 3]) < 1.9) continue;
-    let at = i;
-    for (let j = i + 1; j <= i + 3 && j < pts.length - 3; j++)
-      if (turn(pts[j - 3], pts[j], pts[j + 3]) > turn(pts[at - 3], pts[at], pts[at + 3])) at = j;
-    const tip = pts[at], shaft = pts.slice(0, at + 1), head = pts.slice(at);
-    const length = step * at, extra = pathLength(head);
-    const before = pts[Math.max(0, at - 6)], size = distance(before, tip) || 1;
-    const spread = Math.max(...head.map(p =>
-      Math.abs((tip[0] - before[0]) * (p[1] - before[1]) - (tip[1] - before[1]) * (p[0] - before[0])) / size));
-    if (length * zoom < 60 || extra < length * .08 || extra > length * 1.3 || spread * zoom < 6 ||
-        !head.every(p => distance(p, tip) <= length * .35)) continue;
-
-    const corners = elbow(shaft, length);
-    if (corners) return { type: 'arrow', points: corners, curve: false };
-    // Otherwise it must be a smooth curve: no sharp corners and no loops.
-    const smooth = resample(shaft, 24);
-    let total = 0;
-    for (let k = 1; k < smooth.length - 1; k++) total += turn(smooth[k - 1], smooth[k], smooth[k + 1]);
-    const sharp = smooth.some((p, k) => k >= 3 && k < smooth.length - 3 && turn(smooth[k - 3], p, smooth[k + 3]) > 1.25);
-    if (!sharp && total < 6) return { type: 'arrow', points: resample(shaft, 5), curve: true };
-  }
-  return null;
-}
-
 const straight = (part, limit) => {
   const a = part[0], b = part[part.length - 1];
   return part.every(p => segmentDistance(p[0], p[1], a, b) <= limit);
 };
-
-function recognizeOpen(pts, zoom) {
-  const start = pts[0];
-  const tip = pts.reduce((far, p) => distance(start, p) > distance(start, far) ? p : far);
-  const reach = distance(start, tip);
-  if (reach * zoom < 40) return null;
-  const arrival = pts.findIndex(p => distance(p, tip) <= reach * .07);
-  const shaft = pts.slice(0, arrival + 1), head = pts.slice(arrival);
-  if (!straight(shaft, reach * .07) || pathLength(shaft) > reach * 1.12) return null;
-
-  // Whatever follows the tip is either nothing much (a line) or an arrow head.
-  const side = p => Math.abs((tip[0] - start[0]) * (p[1] - start[1]) - (tip[1] - start[1]) * (p[0] - start[0])) / reach;
-  const spread = Math.max(...head.map(side));
-  const extra = pathLength(head);
-  if (extra <= reach * .12 && spread <= reach * .07) return { type: 'line', points: [start, pts[pts.length - 1]] };
-  const compact = head.every(p => distance(p, tip) <= reach * .45);
-  if (compact && spread >= reach * .06 && spread * zoom >= 6 && extra <= reach * 1.8) return { type: 'arrow', points: [start, tip] };
-  return null;
-}
 
 function recognize(points, zoom = 1) {
   const length = pathLength(points);
@@ -154,27 +177,36 @@ function recognize(points, zoom = 1) {
   if (diagonal * zoom < 40) return null; // handwriting and dots
   const gap = distance(pts[0], pts[pts.length - 1]);
   const closed = gap < diagonal * .25 && length > diagonal * 2 && recognizeClosed(pts, box, zoom);
-  return closed || recognizeOpen(pts, zoom) || bentArrow(pts, zoom);
+  return closed || headedArrow(points, zoom) || openLine(pts, zoom);
 }
 
-/* The second stroke of a two-stroke arrow: a small "V" at either end of a line.
-   Returns the arrow's points (head last), or null. */
-function arrowHead(line, stroke, zoom = 1) {
-  if (stroke.length < 3 || !pathLength(stroke)) return null;
-  const pts = resample(stroke, 48), [a, b] = line;
-  const size = distance(a, b);
-  for (const [tail, tip] of [[a, b], [b, a]]) {
-    if (!pts.every(p => distance(p, tip) <= size * .4)) continue;
+/* A head drawn after its line, as a "V" or one barb at a time.
+   Returns which end of `path` it belongs to (0 or 1), or null. */
+function arrowHead(path, stroke, zoom = 1) {
+  if (stroke.length < 2 || !pathLength(stroke)) return null;
+  const pts = resample(stroke, 48), size = pathLength(path), px = 1 / zoom;
+  for (const end of [1, 0]) {
+    const line = end ? path : [...path].reverse(), tip = line[line.length - 1];
+    const tail = line.findLast(p => distance(p, tip) >= Math.min(40 * px, size * .3)) || line[0];
+    const back = distance(tail, tip) || 1;
+    const u = [(tail[0] - tip[0]) / back, (tail[1] - tip[1]) / back];
+    const near = Math.max(45 * px, Math.min(size * .4, 100 * px));
+    if (!pts.every(p => distance(p, tip) <= near)) continue;
     const first = pts[0], last = pts[pts.length - 1];
-    // The corner of the V is the point furthest from the chord joining its two ends.
+    // The corner of a V is the point furthest from the chord joining its two ends.
     const bend = p => segmentDistance(p[0], p[1], first, last);
     const at = pts.indexOf(pts.reduce((m, p) => bend(p) > bend(m) ? p : m));
     const corner = pts[at];
-    const along = p => ((p[0] - corner[0]) * (tail[0] - tip[0]) + (p[1] - corner[1]) * (tail[1] - tip[1])) / size;
-    if (distance(corner, tip) <= size * .18 && bend(corner) * zoom >= 6 &&
-        along(first) * zoom > 4 && along(last) * zoom > 4 &&
-        straight(pts.slice(0, at + 1), size * .06) && straight(pts.slice(at), size * .06))
-      return [tail, tip];
+    const behind = (p, from) => (p[0] - from[0]) * u[0] + (p[1] - from[1]) * u[1];
+    const tidyArm = arm => straight(arm, Math.max(5 * px, pathLength(arm) * .18));
+    if (distance(corner, tip) <= Math.max(20 * px, size * .12) && bend(corner) >= 6 * px &&
+        behind(first, corner) > 4 * px && behind(last, corner) > 4 * px &&
+        tidyArm(pts.slice(0, at + 1)) && tidyArm(pts.slice(at))) return end;
+    // One barb: a short straight stroke leaving the tip at an angle.
+    const [start, far] = distance(first, tip) < distance(last, tip) ? [first, last] : [last, first];
+    const slant = behind(far, start) / (distance(far, start) || 1);
+    if (distance(start, tip) <= 18 * px && distance(far, start) >= 10 * px && isStraight(pts) &&
+        slant > .25 && slant < .97) return end;
   }
   return null;
 }
