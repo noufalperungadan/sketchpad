@@ -75,7 +75,8 @@ const cases = {
   'arrow, triangle head': ['arrow', () => stroke([[0, 200], [0, 0], [-22, 34], [22, 34], [0, 0]], 2)],
   'triangle (unsupported)': [null, () => stroke([[80, 0], [160, 140], [0, 140], [78, 3]])],
   'S curve (kept as a bent line)': ['line', () => stroke([[100, 0], [20, 20], [100, 90], [20, 160]])],
-  'zigzag': [null, () => stroke([[0, 0], [40, 80], [80, 0], [120, 80], [160, 0]])],
+  'large zigzag (kept as a bent line)': ['line', () => stroke([[0, 0], [40, 80], [80, 0], [120, 80], [160, 0]])],
+  'small scribble': [null, () => stroke([[0, 0], [20, 40], [40, 0], [60, 40], [80, 0], [100, 40], [120, 0]], 1)],
   'right angle': ['line', () => stroke([[0, 0], [0, 150], [150, 150]])],
   'small letter o': [null, () => stroke(oval(18, 20), 1)],
 };
