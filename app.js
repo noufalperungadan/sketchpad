@@ -106,6 +106,10 @@ function handles() {
       const [a, b] = points;
       out.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, bend: true });
     }
+    for (const end of [0, 1]) { // a button just past each end adds or removes its head
+      const t = tipOf(list[0], end);
+      out.push({ x: t.x + t.dx * 34 / view.z, y: t.y + t.dy * 34 / view.z, toggle: end, dx: t.dx, dy: t.dy, on: hasHead(list[0], end) });
+    }
     return out;
   }
   const b = unionBounds(list);
@@ -126,7 +130,14 @@ function render() {
     const b = unionBounds(picked());
     ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.setLineDash([]);
     for (const h of handles()) {
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(h.x, h.y, 6 / z, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = h.on ? '#3b5bdb' : '#fff';
+      ctx.beginPath(); ctx.arc(h.x, h.y, (h.toggle === undefined ? 6 : 11) / z, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (h.toggle === undefined) continue;
+      const a = Math.atan2(h.dy, h.dx), r = 6 / z;
+      ctx.beginPath();
+      [2.3, 0, -2.3].forEach((d, i) => ctx[i ? 'lineTo' : 'moveTo'](h.x + r * Math.cos(a + d), h.y + r * Math.sin(a + d)));
+      ctx.strokeStyle = h.on ? '#fff' : '#3b5bdb'; ctx.lineWidth = 2 / z; ctx.stroke();
+      ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 1 / z;
     }
   }
   if (action?.kind === 'marquee') {
@@ -193,7 +204,16 @@ canvas.addEventListener('pointerdown', e => {
 
 function startSelect(e, base) {
   const { x, y } = base;
-  const handle = handles().find(h => Math.hypot(h.x - x, h.y - y) <= (e.pointerType === 'mouse' ? 9 : 20) / view.z);
+  const near = h => Math.hypot(h.x - x, h.y - y);
+  const handle = handles().filter(h => near(h) <= (e.pointerType === 'mouse' ? (h.toggle === undefined ? 9 : 12) : 20) / view.z)
+    .sort((a, b) => near(a) - near(b))[0];
+  if (handle && handle.toggle !== undefined) {
+    const before = snapshot(), [line] = picked(), heads = [hasHead(line, 0), hasHead(line, 1)];
+    heads[handle.toggle] = !heads[handle.toggle];
+    replace([setHeads(line, ...heads)]);
+    commit(before);
+    return;
+  }
   if (handle) {
     action = { ...base, kind: handle.bend ? 'bend' : handle.end === undefined ? 'resize' : 'endpoint', handle, before: snapshot(),
       from: unionBounds(picked()), originals: picked() };
@@ -315,14 +335,17 @@ function release(e) {
 }
 /* Smart draw keeps shapes only: a stroke becomes one, or is removed. */
 function tidy(stroke, before) {
-  const last = elements[elements.indexOf(stroke) - 1];
-  const open = last?.type === 'line' || last?.type === 'arrow';
-  const end = open ? arrowHead(trace(last), stroke.points, view.z) : null;
-  if (end !== null && (last.type === 'line' || end === 1)) {
-    // A head for the line just drawn (or the second barb of an arrow that already has one).
+  // Is this a head for a line or arrow already on the canvas? Take the end it fits best.
+  let best = null;
+  for (const line of elements) {
+    if (line === stroke || (line.type !== 'line' && line.type !== 'arrow')) continue;
+    const match = arrowHead(trace(line), stroke.points, view.z);
+    if (match && (!best || match.score <= best.score)) best = { ...match, line };
+  }
+  if (best) {
+    const { line, end } = best;
     elements = elements.filter(e => e !== stroke);
-    if (last.type === 'line')
-      replace([{ ...last, type: 'arrow', points: end ? last.points : [...last.points].reverse() }]);
+    if (!hasHead(line, end)) replace([setHeads(line, end === 0 || hasHead(line, 0), end === 1 || hasHead(line, 1))]);
   } else {
     const shape = recognize(stroke.points, view.z);
     const { points, ...keep } = stroke;

@@ -43,7 +43,7 @@ function cleanElements(list) {
     if (PATHS.includes(e.type)) {
       const ok = Array.isArray(e.points) && e.points.length >= (e.type === 'pen' ? 1 : 2) &&
         e.points.every(p => Array.isArray(p) && num(p[0]) && num(p[1]));
-      return ok ? [{ ...el, curve: e.curve === true, points: e.points.map(p => [p[0], p[1]]) }] : [];
+      return ok ? [{ ...el, curve: e.curve === true, both: e.both === true, points: e.points.map(p => [p[0], p[1]]) }] : [];
     }
     if (!num(e.x) || !num(e.y)) return [];
     if (e.type === 'text') return el.text ? [{ ...el, x: e.x, y: e.y }] : [];

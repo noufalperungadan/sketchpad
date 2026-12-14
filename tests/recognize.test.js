@@ -103,7 +103,7 @@ const heads = {
 heads['V on a curve'][2] = (() => { const h = smallHead(curve, 26); return [h[h.length - 3], h[h.length - 2], h[h.length - 1]]; })();
 for (const [name, [target, expected, corners]] of Object.entries(heads)) {
   let right = 0;
-  for (let i = 0; i < 200; i++) if (context.arrowHead(target, stroke(corners, 1)) === expected) right++;
+  for (let i = 0; i < 200; i++) if ((context.arrowHead(target, stroke(corners, 1))?.end ?? null) === expected) right++;
   console.log(`${String(right / 2).padStart(5)}%  two-stroke arrow: ${name}`);
   if (right < 180) failed++;
 }

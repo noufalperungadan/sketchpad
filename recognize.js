@@ -194,16 +194,17 @@ function recognize(points, zoom = 1) {
   return closed || headedArrow(points, zoom) || openLine(points, zoom);
 }
 
-/* A head drawn after its line, as a "V" or one barb at a time.
-   Returns which end of `path` it belongs to (0 or 1), or null. */
+/* A head drawn onto a line, as a "V" or one barb at a time.
+   Returns { end, score } for the end of `path` it fits best (0 or 1, lower score is better), or null. */
 function arrowHead(path, stroke, zoom = 1) {
   if (stroke.length < 2 || !pathLength(stroke)) return null;
   const pts = resample(stroke, 48), size = pathLength(path), px = 1 / zoom;
+  let found = null;
   for (const end of [1, 0]) {
     const line = end ? path : [...path].reverse(), tip = line[line.length - 1];
     const tail = line.findLast(p => distance(p, tip) >= Math.min(40 * px, size * .3)) || line[0];
     const back = distance(tail, tip) || 1;
-    const u = [(tail[0] - tip[0]) / back, (tail[1] - tip[1]) / back];
+    const u = [(tail[0] - tip[0]) / back, (tail[1] - tip[1]) / back]; // from the tip back along the line
     const near = Math.max(45 * px, Math.min(size * .4, 100 * px));
     if (!pts.every(p => distance(p, tip) <= near)) continue;
     const first = pts[0], last = pts[pts.length - 1];
@@ -213,14 +214,21 @@ function arrowHead(path, stroke, zoom = 1) {
     const corner = pts[at];
     const behind = (p, from) => (p[0] - from[0]) * u[0] + (p[1] - from[1]) * u[1];
     const tidyArm = arm => straight(arm, Math.max(5 * px, pathLength(arm) * .18));
+    // How far the head's apex is from the tip, plus how much it points the wrong way.
+    const fit = (apex, toward) => distance(apex, tip) * zoom +
+      30 * (1 - behind(toward, apex) / (distance(toward, apex) || 1));
+    let score = null;
     if (distance(corner, tip) <= Math.max(20 * px, size * .12) && bend(corner) >= 6 * px &&
         behind(first, corner) > 4 * px && behind(last, corner) > 4 * px &&
-        tidyArm(pts.slice(0, at + 1)) && tidyArm(pts.slice(at))) return end;
-    // One barb: a short straight stroke leaving the tip at an angle.
-    const [start, far] = distance(first, tip) < distance(last, tip) ? [first, last] : [last, first];
-    const slant = behind(far, start) / (distance(far, start) || 1);
-    if (distance(start, tip) <= 18 * px && distance(far, start) >= 10 * px && isStraight(pts, zoom) &&
-        slant > .25 && slant < .97) return end;
+        tidyArm(pts.slice(0, at + 1)) && tidyArm(pts.slice(at)))
+      score = fit(corner, [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2]);
+    else { // one barb: a short straight stroke leaving the tip at an angle
+      const [start, far] = distance(first, tip) < distance(last, tip) ? [first, last] : [last, first];
+      const length = distance(far, start), slant = behind(far, start) / (length || 1);
+      if (distance(start, tip) <= 18 * px && length >= 10 * px && length <= 60 * px && isStraight(pts, zoom) &&
+          slant > .25 && slant < .97) score = fit(start, far);
+    }
+    if (score !== null && (!found || score < found.score)) found = { end, score };
   }
-  return null;
+  return found;
 }

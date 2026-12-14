@@ -47,6 +47,22 @@ function trace(el) {
   return out;
 }
 
+/* Heads: a 'line' has none, an 'arrow' has one at its last point, and `both` adds one at its first. */
+const hasHead = (el, end) => el.type === 'arrow' && (end === 1 || !!el.both);
+
+function setHeads(el, start, end) {
+  if (start && !end) return { ...el, type: 'arrow', both: false, points: [...el.points].reverse() };
+  return { ...el, type: end ? 'arrow' : 'line', both: start && end };
+}
+
+/* Where an end of a path is, and the direction pointing out of it. */
+function tipOf(el, end) {
+  const path = end ? trace(el) : [...trace(el)].reverse(), tip = path[path.length - 1];
+  const from = path.findLast(p => Math.hypot(tip[0] - p[0], tip[1] - p[1]) > 1) || path[0];
+  const length = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+  return { x: tip[0], y: tip[1], dx: (tip[0] - from[0]) / length, dy: (tip[1] - from[1]) / length };
+}
+
 function bounds(el) {
   if (PATHS.includes(el.type)) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -180,14 +196,14 @@ function drawElement(ctx, el) {
     }
     sketch(ctx, edge, el);
   }
-  if (el.type === 'arrow') {
-    const path = trace(el), [bx, by] = path[path.length - 1];
-    const [ax, ay] = path.findLast(([x, y]) => Math.hypot(bx - x, by - y) > 1) || path[0];
-    const angle = Math.atan2(by - ay, bx - ax), head = 10 + el.sw * 2;
+  for (const end of [0, 1]) {
+    if (!hasHead(el, end)) continue;
+    const { x, y, dx, dy } = tipOf(el, end);
+    const angle = Math.atan2(dy, dx), head = 10 + el.sw * 2;
     ctx.beginPath();
-    ctx.moveTo(bx - head * Math.cos(angle - .45), by - head * Math.sin(angle - .45));
-    ctx.lineTo(bx, by);
-    ctx.lineTo(bx - head * Math.cos(angle + .45), by - head * Math.sin(angle + .45));
+    ctx.moveTo(x - head * Math.cos(angle - .45), y - head * Math.sin(angle - .45));
+    ctx.lineTo(x, y);
+    ctx.lineTo(x - head * Math.cos(angle + .45), y - head * Math.sin(angle + .45));
     ctx.stroke();
   }
   if (BOXES.includes(el.type) && el.text) {
