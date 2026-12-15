@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const context = { document: { createElement: () => ({ getContext: () => ({}) }) } };
 vm.createContext(context);
-for (const file of ['shapes.js', 'recognize.js'])
+for (const file of ['devices.js', 'shapes.js', 'recognize.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context);
 
 let seed = 1;
