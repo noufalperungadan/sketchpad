@@ -29,6 +29,20 @@ let editing = false, lastTap = null; // editing: a selection made to change one 
 let smart = true;
 try { smart = localStorage.getItem('sketchpad:smart') !== 'off'; } catch {}
 
+/* ---------- theme: follow the device, or force light or dark ---------- */
+const THEMES = ['auto', 'light', 'dark'], THEME_ICONS = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+let themeSetting = 'auto';
+try { themeSetting = THEMES.includes(localStorage.getItem('sketchpad:theme')) ? localStorage.getItem('sketchpad:theme') : 'auto'; } catch {}
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  Theme.dark = themeSetting === 'dark' || (themeSetting === 'auto' && darkQuery.matches);
+  document.documentElement.dataset.theme = Theme.dark ? 'dark' : 'light';
+  const b = $('theme');
+  b.textContent = THEME_ICONS[themeSetting]; b.title = b.ariaLabel = `Theme: ${themeSetting}`;
+  if (typeof render === 'function' && doc) render();
+}
+darkQuery.addEventListener?.('change', applyTheme);
+
 /* ---------- documents ---------- */
 function openDoc(next) {
   finishText();
@@ -221,7 +235,7 @@ function handles() {
 function render() {
   const r = devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = Theme.paper(); ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(r * view.z, 0, 0, r * view.z, r * view.x, r * view.y);
   for (const el of elements) {
     if (editor?.id !== el.id) drawElement(ctx, el);
@@ -239,7 +253,7 @@ function render() {
     } else ctx.strokeRect(b.x, b.y, b.w, b.h);
     ctx.setLineDash([]);
     for (const h of handles()) {
-      ctx.fillStyle = h.on ? '#3b5bdb' : '#fff';
+      ctx.fillStyle = h.on ? '#3b5bdb' : Theme.paper();
       ctx.beginPath(); ctx.arc(h.x, h.y, (h.toggle === undefined ? 6 : 11) / z, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       if (h.rotate) { // a small curved arrow marks the rotate handle
         ctx.beginPath(); ctx.arc(h.x, h.y, 3.5 / z, -.3, Math.PI * 1.5); ctx.stroke();
@@ -654,7 +668,7 @@ function editText(target, x, y) {
     const top = at ? at.y : box ? el.y + (el.h - t.h) / 2 : el.y;
     Object.assign(area.style, {
       left: left * view.z + view.x + 'px', top: top * view.z + view.y + 'px',
-      width: w * view.z + 'px', height: t.h * view.z + 'px', color: el.stroke,
+      width: w * view.z + 'px', height: t.h * view.z + 'px', color: Theme.ink(el.stroke),
       font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box || outside ? 'center' : 'left',
       transform: `rotate(${el.angle || 0}rad)`,
     });
@@ -855,6 +869,11 @@ function showList() {
   }));
   $('drawer').hidden = false;
 }
+$('theme').onclick = () => {
+  themeSetting = THEMES[(THEMES.indexOf(themeSetting) + 1) % 3];
+  try { localStorage.setItem('sketchpad:theme', themeSetting); } catch {}
+  applyTheme(); toast(`Theme: ${themeSetting}`);
+};
 $('btnList').onclick = () => { finishText(); $('drawer').hidden ? showList() : $('drawer').hidden = true; };
 $('close').onclick = () => $('drawer').hidden = true;
 $('new').onclick = () => { persist(); openDoc(blankDoc('Untitled ' + (Store.list().length + 1))); dirty = true; persist(); $('drawer').hidden = true; };
@@ -886,7 +905,7 @@ $('png').onclick = () => {
   const scale = Math.min(2, 6000 / (b.w + pad * 2), 6000 / (b.h + pad * 2));
   const out = document.createElement('canvas'), c = out.getContext('2d');
   out.width = (b.w + pad * 2) * scale; out.height = (b.h + pad * 2) * scale;
-  c.fillStyle = '#fff'; c.fillRect(0, 0, out.width, out.height);
+  c.fillStyle = Theme.paper(); c.fillRect(0, 0, out.width, out.height);
   c.scale(scale, scale); c.translate(pad - b.x, pad - b.y);
   elements.forEach(el => drawElement(c, el));
   drawNames(c, elements);
@@ -918,6 +937,7 @@ addEventListener('storage', e => {
     if (next) { openDoc(next); view = keep; render(); refresh(); }
   }
 });
+applyTheme();
 openDoc(Store.load(Store.current) || blankDoc('Untitled'));
 setTool('pen');
 resize();

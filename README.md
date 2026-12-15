@@ -27,6 +27,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Opens with the pen selected
 - Laser pointer (K): drag to point; the trail fades and is never saved
 - Light or bold text (the B button, or Ctrl+B)
+- Light and dark themes: the button beside the diagram name cycles Auto (follows your device), Light and Dark; PNG exports use the theme you see
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file

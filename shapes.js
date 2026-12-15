@@ -6,6 +6,13 @@ const canLabel = el => BOXES.includes(el.type) || LINKS.includes(el.type);
 const FONT = "'Kalam', 'Comic Sans MS', cursive";
 const fontOf = (size, bold) => `${bold ? 700 : 300} ${size}px ${FONT}`;
 const LINE_HEIGHT = 1.35;
+/* Colours are stored as chosen; on a dark page the dark ink and the strong colours are drawn lighter. */
+const Theme = {
+  dark: false,
+  paper: () => Theme.dark ? '#1b1d21' : '#fff',
+  fill: c => Theme.dark ? ({ '#ffc9c9': '#7d3535', '#b2f2bb': '#2b6137', '#a5d8ff': '#1e537e', '#ffec99': '#7a6720' }[c] || c) : c,
+  ink: c => Theme.dark ? ({ '#1f2328': '#e8eaed', '#e03131': '#ff6b6b', '#2f9e44': '#69db7c', '#1971c2': '#4dabf7', '#f08c00': '#ffa94d' }[c] || c) : c,
+};
 const measurer = document.createElement('canvas').getContext('2d');
 
 function textSize(text, size, bold) {
@@ -244,7 +251,7 @@ function scribble(ctx, edge, el) {
   edge.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
   ctx.clip();
   ctx.translate(cx, cy); ctx.rotate(-.7);
-  ctx.strokeStyle = el.fill; ctx.lineWidth = 3.5;
+  ctx.strokeStyle = Theme.fill(el.fill); ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.moveTo(-reach, -reach);
   for (let i = 0, y = -reach; y <= reach; i++, y += gap) {
@@ -265,7 +272,7 @@ function drawElement(ctx, el) {
 }
 
 function paint(ctx, el) {
-  ctx.strokeStyle = el.stroke; ctx.lineWidth = el.sw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = Theme.ink(el.stroke); ctx.lineWidth = el.sw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (el.type === 'text') return drawText(ctx, el, el.x, el.y, 'left');
   if (el.type === 'pen') { // already hand drawn
     const p = el.points;
@@ -294,7 +301,7 @@ function paint(ctx, el) {
     else if (el.fill !== 'none') {
       ctx.beginPath();
       edge.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-      ctx.fillStyle = el.fill; ctx.fill();
+      ctx.fillStyle = Theme.fill(el.fill); ctx.fill();
     }
     sketch(ctx, edge, el);
     if (isDevice(el)) for (const line of DEVICES[el.type].lines)
@@ -321,7 +328,7 @@ function paintLabel(ctx, el) {
   const b = labelBox(el);
   if (isDevice(el)) { // a white edge keeps the name readable where a line runs under it
     ctx.save();
-    ctx.font = fontOf(el.size, el.bold); ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = fontOf(el.size, el.bold); ctx.strokeStyle = Theme.paper(); ctx.lineWidth = 5; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     el.text.split('\n').forEach((line, i) => ctx.strokeText(line, b.x + b.w / 2, b.y + (i + .5) * el.size * LINE_HEIGHT));
     ctx.restore();
   }
@@ -341,6 +348,6 @@ function drawNames(ctx, list) {
 }
 
 function drawText(ctx, { text, size, bold, stroke }, x, y, align) {
-  ctx.font = fontOf(size, bold); ctx.fillStyle = stroke; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.font = fontOf(size, bold); ctx.fillStyle = Theme.ink(stroke); ctx.textAlign = align; ctx.textBaseline = 'middle';
   text.split('\n').forEach((line, i) => ctx.fillText(line, x, y + (i + .5) * size * LINE_HEIGHT));
 }
