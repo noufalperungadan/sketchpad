@@ -1,6 +1,6 @@
 /* Laser pointer: a glowing trail that fades. Drawn on its own layer, never saved or exported. */
 const Laser = (() => {
-  const LIFE = 1200; // milliseconds a point stays visible
+  const LIFE = 2500; // milliseconds a point stays visible
   const canvas = document.getElementById('laser'), ctx = canvas.getContext('2d');
   let points = [], dot = null, frame = 0;
 
