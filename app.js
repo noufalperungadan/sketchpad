@@ -18,6 +18,7 @@ const TOOLS = [
 const ICONS = {
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', compress: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   present: 'M3 4h18v12H3zM12 16v4M8 20h8M9 8.500l5 2.500-5 2.500z',
+  snap: 'M8 3v18M16 3v18M3 8h18M3 16h18',
   menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   copy: 'M9 9h10v11H9zM5 15V5a1 1 0 011-1h10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
@@ -36,6 +37,7 @@ let doc, elements = [], selected = new Set(), tool = 'pen';
 let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0], solid: false, bold: false };
 let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
+let guides = []; // alignment lines shown while dragging
 let action = null, editor = null, saveTimer = 0, dirty = false, penSeen = false, spaceHeld = false;
 const pointers = new Map();
 let editing = false, lastTap = null; // editing: a selection made to change one thing, then back to the pen
@@ -267,6 +269,14 @@ function render() {
     else if (el.type !== 'text') drawElement(ctx, { ...el, text: editor.area.value, size: editor.el.size, bold: editor.el.bold, hideText: true });
   }
   drawNames(ctx, elements.filter(el => el.id !== editor?.id));
+  if (guides.length) { // alignment lines
+    ctx.save();
+    ctx.strokeStyle = '#e64980'; ctx.lineWidth = 1 / view.z; ctx.setLineDash([5 / view.z, 3 / view.z]);
+    ctx.beginPath();
+    for (const g of guides) { ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.x2, g.y2); }
+    ctx.stroke();
+    ctx.restore();
+  }
   const z = view.z;
   ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 1 / z;
   if (selected.size) {
@@ -313,9 +323,18 @@ function zoomAt(cx, cy, z) {
   view.z = z;
   render(); refresh();
 }
+/* A dragged point, pulled onto the lines of other shapes when it comes close. */
+function snapped(x, y, e, skip) {
+  guides = [];
+  if (!Snap.on || e.altKey) return [x, y];
+  action.snapTo ??= Snap.targets(elements, skip);
+  const s = Snap.point(x, y, action.snapTo, 6 / view.z);
+  guides = s.guides;
+  return [s.x, s.y];
+}
 function cancelAction() {
   if (action?.before) elements = JSON.parse(action.before);
-  action = null;
+  action = null; guides = [];
 }
 const touches = () => [...pointers.values()].filter(p => p.type === 'touch');
 function pinchState() {
@@ -360,7 +379,12 @@ canvas.addEventListener('pointerdown', e => {
     const el = { id: newId(), seed: newSeed(), type: tool, ...style, size: 24, text: '' };
     if (isDevice(el)) el.size = 18;
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
-    else Object.assign(el, { x, y, w: 0, h: 0 });
+    else {
+      let [sx, sy] = [x, y]; // a new shape's first corner lines up with the others too
+      if (!isDevice(el) && Snap.on && !e.altKey) ({ x: sx, y: sy } = Snap.point(x, y, Snap.targets(elements, new Set()), 6 / view.z));
+      Object.assign(el, { x: sx, y: sy, w: 0, h: 0 });
+      base.x = sx; base.y = sy;
+    }
     action = { ...base, kind: 'create', el, before: snapshot() };
     selected.clear();
     elements.push(el);
@@ -457,6 +481,7 @@ canvas.addEventListener('pointermove', e => {
       if (el.type === 'pen') for (const c of (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e])) el.points.push(world(c));
       else if (el.points) el.points[1] = e.shiftKey ? snapAngle(action.x, action.y, x, y) : [x, y];
       else {
+        if (!isDevice(el)) [x, y] = snapped(x, y, e, new Set([el.id]));
         if (isDevice(el)) {
           const { w, h } = DEVICES[el.type], scale = Math.max(Math.abs(dx) / w, Math.abs(dy) / h);
           x = action.x + w * scale * (Math.sign(dx) || 1); y = action.y + h * scale * (Math.sign(dy) || 1);
@@ -467,7 +492,14 @@ canvas.addEventListener('pointermove', e => {
     case 'move':
       if (Math.hypot(e.clientX - action.sx, e.clientY - action.sy) < 3 && !action.moved) return;
       action.moved = true;
-      replace(action.originals.map(o => mapElement(o, action.from, { ...action.from, x: action.from.x + dx, y: action.from.y + dy })));
+      let mx = dx, my = dy;
+      guides = [];
+      if (Snap.on && !e.altKey) {
+        action.snapTo ??= Snap.targets(elements, selected);
+        const s = Snap.move({ ...action.from, x: action.from.x + dx, y: action.from.y + dy }, action.snapTo, 6 / view.z);
+        mx += s.dx; my += s.dy; guides = s.guides;
+      }
+      replace(action.originals.map(o => mapElement(o, action.from, { ...action.from, x: action.from.x + mx, y: action.from.y + my })));
       break;
     case 'rotate': {
       const [cx, cy] = action.pivot, only = action.originals.length === 1 && action.originals[0];
@@ -488,7 +520,7 @@ canvas.addEventListener('pointermove', e => {
       const { handle } = action, only = action.originals[0];
       if (turnable(action.originals)) { // work in the shape's own, unturned frame
         const from = localBounds(only), c = centerOf(from), angle = only.angle || 0;
-        const [px, py] = rotatePoint([x, y], c, -angle);
+        const [px, py] = rotatePoint(angle ? [x, y] : snapped(x, y, e, selected), c, -angle);
         const to = boxBetween(from.x + (1 - handle.cx) * from.w, from.y + (1 - handle.cy) * from.h, px, py);
         to.w = Math.max(to.w, 4); to.h = Math.max(to.h, 4);
         const next = mapElement({ ...only, angle: 0 }, from, to), size = localBounds(next);
@@ -498,7 +530,8 @@ canvas.addEventListener('pointermove', e => {
       }
       const { from } = action;
       const ax = from.x + (1 - handle.cx) * from.w, ay = from.y + (1 - handle.cy) * from.h; // fixed corner
-      const to = boxBetween(ax, ay, x, y);
+      const [sx, sy] = snapped(x, y, e, selected);
+      const to = boxBetween(ax, ay, sx, sy);
       to.w = Math.max(to.w, 4); to.h = Math.max(to.h, 4);
       replace(action.originals.map(o => mapElement(o, from, to)));
       break;
@@ -542,7 +575,7 @@ function release(e) {
   if (e.pointerId !== action.id) return;
   if (e.type === 'pointercancel') { cancelAction(); render(); return; }
   const done = action;
-  action = null;
+  action = null; guides = [];
   if (done.kind === 'laser') { if (e.pointerType !== 'mouse') Laser.point(null); lastTap = null; return; }
   if (done.kind === 'create' && isDevice(done.el) && (done.far < (e.pointerType === 'mouse' ? 5 : 10))) {
     const { w, h } = DEVICES[done.el.type];
@@ -766,6 +799,7 @@ function refresh() {
   $('smaller').hidden = $('bigger').hidden = !picked().some(hasText);
   const bold = !!(editor ? editor.el : picked().find(hasText) || style).bold;
   $('bold').classList.toggle('on', bold); $('bold').setAttribute('aria-pressed', bold);
+  $('snap').classList.toggle('on', Snap.on); $('snap').setAttribute('aria-pressed', Snap.on);
   $('dup').disabled = $('del').disabled = !selected.size;
   $('zoom').textContent = Math.round(view.z * 100) + '%';
 }
@@ -844,6 +878,7 @@ $('bold').onclick = toggleBold;
 $('bigger').onclick = () => resizeText(1);
 $('del').onclick = removeSelected;
 $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
+$('snap').onclick = () => { Snap.on = !Snap.on; refresh(); toast(Snap.on ? 'Snap guides on. Hold Alt to drag freely.' : 'Snap guides off'); };
 $('zoomIn').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z * 1.25);
 $('zoomOut').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z / 1.25);
 
@@ -946,6 +981,7 @@ addEventListener('keydown', e => {
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'n') $('network').hidden = !$('network').hidden;
+  else if (k === 'g') { Snap.on = !Snap.on; refresh(); toast(Snap.on ? 'Snap guides on. Hold Alt to drag freely.' : 'Snap guides off'); }
   else if (k === 'f') { e.preventDefault(); e.shiftKey ? setPresent(!presenting()) : toggleFullscreen(); }
   else if (k === 'escape' && presenting()) setPresent(false);
   else if (k === 'escape') { closeExport(); $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
