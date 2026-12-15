@@ -19,6 +19,7 @@ const ICONS = {
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', compress: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   present: 'M3 4h18v12H3zM12 16v4M8 20h8M9 8.500l5 2.500-5 2.500z',
   snap: 'M8 3v18M16 3v18M3 8h18M3 16h18',
+  tidy: 'M4 6h16M7 12h10M10 18h4',
   menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   copy: 'M9 9h10v11H9zM5 15V5a1 1 0 011-1h10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
@@ -323,6 +324,16 @@ function zoomAt(cx, cy, z) {
   view.z = z;
   render(); refresh();
 }
+/* Tidy up: line up and even out what is selected, or everything. One undo step. */
+function tidyUp() {
+  finishText();
+  const before = snapshot();
+  elements = reflow(Tidy.run(elements, selected.size ? new Set(selected) : null));
+  if (snapshot() === before) return toast('Already tidy.');
+  commit(before); render(); refresh();
+  toast('Tidied up.', 'Undo', () => travel(past, future));
+}
+
 /* A dragged point, pulled onto the lines of other shapes when it comes close. */
 function snapped(x, y, e, skip) {
   guides = [];
@@ -878,6 +889,7 @@ $('bold').onclick = toggleBold;
 $('bigger').onclick = () => resizeText(1);
 $('del').onclick = removeSelected;
 $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
+$('tidy').onclick = tidyUp;
 $('snap').onclick = () => { Snap.on = !Snap.on; refresh(); toast(Snap.on ? 'Snap guides on. Hold Alt to drag freely.' : 'Snap guides off'); };
 $('zoomIn').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z * 1.25);
 $('zoomOut').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z / 1.25);
@@ -981,6 +993,7 @@ addEventListener('keydown', e => {
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'n') $('network').hidden = !$('network').hidden;
+  else if (k === 't' && e.shiftKey) { e.preventDefault(); tidyUp(); }
   else if (k === 'g') { Snap.on = !Snap.on; refresh(); toast(Snap.on ? 'Snap guides on. Hold Alt to drag freely.' : 'Snap guides off'); }
   else if (k === 'f') { e.preventDefault(); e.shiftKey ? setPresent(!presenting()) : toggleFullscreen(); }
   else if (k === 'escape' && presenting()) setPresent(false);
@@ -991,9 +1004,15 @@ addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
 addEventListener('blur', () => { spaceHeld = false; });
 
 /* ---------- diagram list, import and export ---------- */
-function toast(message) {
-  $('toast').textContent = message; $('toast').hidden = false;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => $('toast').hidden = true, 3500);
+function toast(message, label, run) {
+  const t = $('toast');
+  t.textContent = message; t.hidden = false;
+  if (label) { // a message with one button, such as Undo
+    const b = document.createElement('button');
+    b.textContent = label; b.onclick = () => { t.hidden = true; run(); };
+    t.append(b);
+  }
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.hidden = true, label ? 7000 : 3500);
 }
 function showList() {
   persist();

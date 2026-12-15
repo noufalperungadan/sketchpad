@@ -142,6 +142,8 @@ hr { border:0; border-top:1px solid var(--line); width:100%; margin:4px 0; }
 .editor { position:fixed; margin:0; padding:0; border:0; outline:1.5px dashed var(--accent); outline-offset:3px; background:transparent; resize:none; overflow:hidden; white-space:pre; z-index:4; }
 #tip { position:fixed; z-index:20; pointer-events:none; background:#1c1f24; color:#f4f5f7; font-size:12.5px; padding:5px 8px; border-radius:8px; display:flex; gap:8px; align-items:center; white-space:nowrap; box-shadow:var(--shadow); animation:fade .12s; }
 #tip kbd { background:#ffffff1f; border-color:#ffffff26; color:#d6d9df; }
+#toast button { color:#a9b8ff; height:26px; min-width:0; padding:0 8px; margin:-4px -8px -4px 10px; font-weight:600; }
+#toast button:hover { background:#ffffff1f; }
 #toast { position:fixed; left:50%; top:120px; transform:translateX(-50%); background:#1c1f24; color:#f4f5f7; padding:9px 16px; border-radius:10px; z-index:21; max-width:90vw; box-shadow:var(--shadow-lg); animation:toast .2s var(--ease); font-size:13.5px; }
 
 @keyframes pop { from { opacity:0; transform:scale(.96) translateY(-4px); } }
