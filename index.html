@@ -20,8 +20,12 @@
 
 <div class="bar top-right">
   <button id="exportBtn" class="labelled" aria-haspopup="true" aria-expanded="false"><span data-icon="download"></span><span>Export</span></button>
+  <button id="present" data-icon="present" title="Present: hide the toolbars (Shift+F)" aria-label="Present"></button>
+  <button id="fullscreen" data-icon="expand" title="Fullscreen (F)" aria-label="Fullscreen" hidden></button>
   <button id="theme" title="Theme" aria-label="Theme"></button>
 </div>
+
+<button id="exitPresent" class="exit" hidden><span data-icon="close"></span>Exit present</button>
 
 <div id="exportMenu" class="popover" role="menu" hidden>
   <button role="menuitem" id="png"><span data-icon="image"></span>Export as PNG</button>

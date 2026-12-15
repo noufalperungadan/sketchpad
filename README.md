@@ -28,6 +28,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Laser pointer (K): drag to point; the trail fades and is never saved
 - Light or bold text (the B button, or Ctrl+B)
 - Light and dark themes: the button beside the diagram name cycles Auto (follows your device), Light and Dark; PNG exports use the theme you see
+- Fullscreen (F) and Present mode (Shift+F), which also hides the toolbars; they return at the top and bottom edges, Esc exits
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser after every change (and while typing). Opened as a Claude artifact, they are also backed up to your own Claude account, so a refresh or a new browser keeps them (see cloud.js)
 - Export as PNG or as a `.json` file, and import that file

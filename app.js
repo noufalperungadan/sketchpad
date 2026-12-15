@@ -16,6 +16,8 @@ const TOOLS = [
   ['eraser', 'E', 'M4 16l9-10 7 6-7 8H8zM9 11l7 6M13 20h7'],
 ];
 const ICONS = {
+  expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', compress: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  present: 'M3 4h18v12H3zM12 16v4M8 20h8M9 8.500l5 2.500-5 2.500z',
   menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   copy: 'M9 9h10v11H9zM5 15V5a1 1 0 011-1h10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
@@ -871,6 +873,46 @@ for (const el of document.querySelectorAll('[title]')) { el.dataset.tip = el.tit
   document.addEventListener('pointerleave', hideTip);
 }
 
+/* Fullscreen, and Present, which also hides every toolbar. */
+const root = document.documentElement, fsOn = () => document.fullscreenElement || document.webkitFullscreenElement;
+const fsOk = !!(root.requestFullscreen || root.webkitRequestFullscreen) && !/iPhone|iPod/.test(navigator.userAgent);
+$('fullscreen').hidden = !fsOk;
+async function toggleFullscreen() {
+  if (!fsOk) return toast('This browser cannot show a page fullscreen.');
+  try {
+    if (fsOn()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+  } catch { toast('Fullscreen is not allowed in this view. Open Sketchpad in its own browser tab to use it.'); }
+}
+function syncFullscreen() {
+  const on = !!fsOn();
+  $('fullscreen').innerHTML = icon(ICONS[on ? 'compress' : 'expand']);
+  $('fullscreen').dataset.tip = on ? 'Exit fullscreen (F)' : 'Fullscreen (F)';
+  $('fullscreen').setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen');
+  $('fullscreen').classList.toggle('on', on);
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+document.addEventListener('webkitfullscreenchange', syncFullscreen);
+$('fullscreen').onclick = toggleFullscreen;
+
+let peekTimer = 0;
+function setPresent(on) {
+  finishText(); closeMenu(); $('network').hidden = true; $('drawer').hidden = true;
+  root.classList.toggle('present', on); root.classList.remove('peek');
+  $('exitPresent').hidden = !on; $('present').classList.toggle('on', on);
+  if (on) toast('Present mode. Move to the top or bottom edge for the toolbars, Esc to exit.');
+}
+const presenting = () => root.classList.contains('present');
+$('present').onclick = () => setPresent(!presenting());
+$('exitPresent').onclick = () => setPresent(false);
+// In present mode the toolbars come back while the pointer rests near the top or bottom edge.
+addEventListener('pointermove', e => {
+  if (!presenting() || e.pointerType === 'touch' || action) return;
+  const near = e.clientY < 64 || e.clientY > innerHeight - 76;
+  clearTimeout(peekTimer);
+  if (near) root.classList.add('peek'); else peekTimer = setTimeout(() => root.classList.remove('peek'), 700);
+});
+
 /* Export menu */
 const exportMenu = $('exportMenu'), closeExport = () => { exportMenu.hidden = true; $('exportBtn').setAttribute('aria-expanded', 'false'); };
 $('exportBtn').onclick = () => {
@@ -904,6 +946,8 @@ addEventListener('keydown', e => {
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'n') $('network').hidden = !$('network').hidden;
+  else if (k === 'f') { e.preventDefault(); e.shiftKey ? setPresent(!presenting()) : toggleFullscreen(); }
+  else if (k === 'escape' && presenting()) setPresent(false);
   else if (k === 'escape') { closeExport(); $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
