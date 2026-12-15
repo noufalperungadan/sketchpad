@@ -13,6 +13,7 @@ const TOOLS = [
   ['line', 'L', 'M5 19L19 5'],
   ['pen', 'P', 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'],
   ['text', 'T', 'M5 6V4h14v2M12 4v16M9 20h6'],
+  ['laser', 'K', 'M4 20l8-8M15 9m-2 0a2 2 0 104 0a2 2 0 10-4 0M15 3v2M21 9h-2M19.5 4.500l-1.500 1.500M10.500 4.500L12 6M19.500 13.500L18 12'],
   ['eraser', 'E', 'M4 16l9-10 7 6-7 8H8zM9 11l7 6M13 20h7'],
 ];
 const STROKES = ['#1f2328', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
@@ -154,6 +155,7 @@ function resizeText(steps) {
 function resize() {
   const r = devicePixelRatio || 1;
   canvas.width = innerWidth * r; canvas.height = innerHeight * r;
+  Laser.resize();
   render();
 }
 const isPath = el => PATHS.includes(el.type);
@@ -275,6 +277,11 @@ canvas.addEventListener('pointerdown', e => {
 
   const [x, y] = world(e);
   const base = { id: e.pointerId, pointerType: e.pointerType, x, y, sx: e.clientX, sy: e.clientY, time: e.timeStamp, far: 0 };
+  if (tool === 'laser' && e.button === 0 && !spaceHeld && !(penSeen && e.pointerType === 'touch')) {
+    action = { ...base, kind: 'laser' };
+    Laser.add([x, y], true);
+    return;
+  }
   // Pressing outside a selection made for editing goes straight back to the pen.
   if (tool === 'select' && editing && e.button === 0 && !spaceHeld && !(penSeen && e.pointerType === 'touch') &&
       !handleAt(e, x, y) && !topHit(x, y) && !insideSelection(x, y)) {
@@ -363,11 +370,12 @@ const replace = list => {
   elements = elements.map(e => byId.get(e.id) || e);
 };
 
-canvas.addEventListener('pointerleave', () => { pointer = null; });
+canvas.addEventListener('pointerleave', () => { pointer = null; if (!action) Laser.point(null); });
 canvas.addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') pointer = { x: e.clientX, y: e.clientY };
   const p = pointers.get(e.pointerId);
   if (p) { p.x = e.clientX; p.y = e.clientY; }
+  if (tool === 'laser' && !action && e.pointerType !== 'touch') Laser.point(world(e)); // the dot follows a hovering mouse
   if (!action) return;
   if (action.kind === 'pinch') {
     if (touches().length < 2) return;
@@ -451,6 +459,7 @@ canvas.addEventListener('pointermove', e => {
       }
       break;
     case 'erase': erase(x, y); break;
+    case 'laser': Laser.add([x, y]); return;
   }
   if (['move', 'resize', 'rotate', 'endpoint', 'bend'].includes(action.kind)) elements = reflow(elements);
   render();
@@ -469,6 +478,7 @@ function release(e) {
   if (e.type === 'pointercancel') { cancelAction(); render(); return; }
   const done = action;
   action = null;
+  if (done.kind === 'laser') { if (e.pointerType !== 'mouse') Laser.point(null); lastTap = null; return; }
   if (isTap(done, e)) return tapped(done);
   lastTap = null;
   if (done.kind === 'endpoint') {
@@ -572,7 +582,7 @@ canvas.addEventListener('wheel', e => {
     if (steps) { scrolled -= steps * 40; resizeText(-steps); }
     return;
   }
-  view.x -= e.deltaX; view.y -= e.deltaY; render();
+  view.x -= e.deltaX; view.y -= e.deltaY; render(); Laser.redraw();
 }, { passive: false });
 canvas.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
 // Press and hold does the same on a tablet, where there is no right button.
@@ -640,7 +650,8 @@ function setTool(next) {
   tool = next;
   editing = false;
   if (next !== 'select') selected.clear();
-  canvas.style.cursor = next === 'select' ? 'default' : next === 'hand' ? 'grab' : next === 'text' ? 'text' : 'crosshair';
+  if (next !== 'laser') Laser.clear();
+  canvas.style.cursor = next === 'laser' ? 'none' : next === 'select' ? 'default' : next === 'hand' ? 'grab' : next === 'text' ? 'text' : 'crosshair';
   render(); refresh();
 }
 function applyStyle(patch) {
@@ -693,7 +704,7 @@ makeButton($('fillstyle'), '<svg viewBox="0 0 24 24" width="22" height="22" fill
 let holdTimer = 0;
 const closeMenu = () => { $('menu').hidden = true; };
 function openMenu(clientX, clientY) {
-  if (editor) return;
+  if (editor || tool === 'laser') return;
   const x = (clientX - view.x) / view.z, y = (clientY - view.y) / view.z;
   const item = insideSelection(x, y) && tool === 'select' ? picked()[0] : itemAt(x, y);
   if (!item && !clipboard().length) return closeMenu();
@@ -750,7 +761,7 @@ addEventListener('keydown', e => {
   else if (k === '[') resizeText(-1);
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
-  else if (k === 'escape') { $('drawer').hidden = true; const back = editing ? 'pen' : 'select'; selected.clear(); setTool(back); }
+  else if (k === 'escape') { $('drawer').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
