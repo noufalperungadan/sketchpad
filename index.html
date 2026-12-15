@@ -12,55 +12,81 @@
 <canvas id="laser" aria-hidden="true"></canvas>
 
 <header class="bar top-left">
-  <button id="btnList" title="Your diagrams">☰</button>
-  <input id="name" aria-label="Diagram name" maxlength="80">
-  <button id="theme" title="Theme">Auto</button>
+  <button id="btnList" data-icon="menu" title="Your diagrams" aria-label="Your diagrams"></button>
+  <input id="name" aria-label="Diagram name" maxlength="80" spellcheck="false">
 </header>
 
 <nav class="bar tools" id="tools" aria-label="Tools"></nav>
+
+<div class="bar top-right">
+  <button id="exportBtn" class="labelled" aria-haspopup="true" aria-expanded="false"><span data-icon="download"></span><span>Export</span></button>
+  <button id="theme" title="Theme" aria-label="Theme"></button>
+</div>
+
+<div id="exportMenu" class="popover" role="menu" hidden>
+  <button role="menuitem" id="png"><span data-icon="image"></span>Export as PNG</button>
+  <button role="menuitem" id="save"><span data-icon="file"></span>Export as file (.json)</button>
+  <hr>
+  <button role="menuitem" id="open"><span data-icon="upload"></span>Import file</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</div>
 
 <div id="network" aria-label="Network shapes" hidden></div>
 
 <div class="bar styles" id="styles">
   <div class="group" id="strokes" aria-label="Line color"></div>
+  <span class="sep"></span>
   <div class="group" id="fills" aria-label="Fill color"></div>
   <div class="group" id="fillstyle" aria-label="Fill style"></div>
+  <span class="sep"></span>
   <div class="group" id="widths" aria-label="Line width"></div>
 </div>
 
 <div class="bar actions">
-  <button id="undo" title="Undo (Ctrl+Z)">↶</button>
-  <button id="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
-  <button id="smaller" title="Smaller text ([)" aria-label="Smaller text" hidden>A−</button>
-  <button id="bigger" title="Larger text (])" aria-label="Larger text" hidden>A+</button>
-  <button id="bold" title="Bold text (Ctrl+B)" aria-label="Bold text">B</button>
-  <button id="dup" title="Duplicate (Ctrl+D)">⧉</button>
-  <button id="del" title="Delete (Del)">🗑</button>
-  <button id="zoom" title="Reset zoom">100%</button>
+  <div class="group">
+    <button id="undo" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+    <button id="redo" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+  </div>
+  <span class="sep"></span>
+  <div class="group">
+    <button id="smaller" title="Smaller text ([)" aria-label="Smaller text" hidden>A<small>−</small></button>
+    <button id="bigger" title="Larger text (])" aria-label="Larger text" hidden>A<small>+</small></button>
+    <button id="bold" data-icon="bold" title="Bold text (Ctrl+B)" aria-label="Bold text"></button>
+  </div>
+  <span class="sep"></span>
+  <div class="group">
+    <button id="dup" data-icon="copy" title="Duplicate (Ctrl+D)" aria-label="Duplicate"></button>
+    <button id="del" data-icon="trash" title="Delete (Del)" aria-label="Delete"></button>
+  </div>
+  <span class="sep"></span>
+  <div class="group">
+    <button id="zoomOut" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+    <button id="zoom" class="zoomval" title="Reset zoom to 100%" aria-label="Reset zoom">100%</button>
+    <button id="zoomIn" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
+  </div>
 </div>
 
 <aside id="drawer" hidden>
-  <div class="row"><strong>Your diagrams</strong><button id="close" title="Close">✕</button></div>
-  <button id="new" class="wide">+ New diagram</button>
+  <div class="row"><strong>Your diagrams</strong><button id="close" data-icon="close" title="Close" aria-label="Close"></button></div>
+  <button id="new" class="primary"><span data-icon="plus"></span>New diagram</button>
   <ul id="list"></ul>
-  <hr>
-  <button id="png" class="wide">Export as PNG</button>
-  <button id="save" class="wide">Export as file</button>
-  <button id="open" class="wide">Import file</button>
-  <input type="file" id="file" accept=".json,application/json" hidden>
   <p class="note" id="where">Diagrams are saved in this browser only. Export a file to back one up or move it to another device.</p>
 </aside>
 
 <div id="menu" role="menu" hidden>
-  <button role="menuitem" id="menuCut">Cut</button>
-  <button role="menuitem" id="menuCopy">Copy</button>
-  <button role="menuitem" id="menuPaste">Paste</button>
-  <button role="menuitem" id="menuDup">Duplicate</button>
-  <button role="menuitem" id="menuFront">Bring to front</button>
-  <button role="menuitem" id="menuBack">Send to back</button>
-  <button role="menuitem" id="menuDel">Delete</button>
+  <button role="menuitem" id="menuCut">Cut<kbd>Ctrl X</kbd></button>
+  <button role="menuitem" id="menuCopy">Copy<kbd>Ctrl C</kbd></button>
+  <button role="menuitem" id="menuPaste">Paste<kbd>Ctrl V</kbd></button>
+  <hr>
+  <button role="menuitem" id="menuDup">Duplicate<kbd>Ctrl D</kbd></button>
+  <hr>
+  <button role="menuitem" id="menuFront">Bring to front<kbd>Shift ]</kbd></button>
+  <button role="menuitem" id="menuBack">Send to back<kbd>Shift [</kbd></button>
+  <hr>
+  <button role="menuitem" id="menuDel" class="danger">Delete<kbd>Del</kbd></button>
 </div>
 
+<div id="tip" role="tooltip" hidden></div>
 <div id="toast" role="status" hidden></div>
 
 <script src="devices.js"></script>

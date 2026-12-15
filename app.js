@@ -15,6 +15,17 @@ const TOOLS = [
   ['laser', 'K', 'M4 20l8-8M15 9m-2 0a2 2 0 104 0a2 2 0 10-4 0M15 3v2M21 9h-2M19.5 4.500l-1.500 1.500M10.500 4.500L12 6M19.500 13.500L18 12'],
   ['eraser', 'E', 'M4 16l9-10 7 6-7 8H8zM9 11l7 6M13 20h7'],
 ];
+const ICONS = {
+  menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
+  copy: 'M9 9h10v11H9zM5 15V5a1 1 0 011-1h10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
+  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 8.500a1 1 0 100 .01', file: 'M7 3h7l4 4v14H7zM14 3v4h4',
+  sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5',
+  moon: 'M20 14.500A8 8 0 019.500 4 8 8 0 1020 14.500z', auto: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18',
+  sparkle: 'M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z', bold: 'M7 5h6a3.500 3.500 0 010 7H7zM7 12h7a3.500 3.500 0 010 7H7z',
+};
+const LABELS = { select: 'Select', hand: 'Pan', rounded: 'Rounded rectangle', diamond: 'Diamond', ellipse: 'Ellipse', arrow: 'Arrow', line: 'Line',
+  pen: 'Freehand pen', text: 'Text', laser: 'Laser pointer', eraser: 'Eraser' };
 const STROKES = ['#1f2328', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
 const FILLS = ['none', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
 const WIDTHS = [2, 4, 7];
@@ -38,7 +49,8 @@ function applyTheme() {
   Theme.dark = themeSetting === 'dark' || (themeSetting === 'auto' && darkQuery.matches);
   document.documentElement.dataset.theme = Theme.dark ? 'dark' : 'light';
   const b = $('theme');
-  b.textContent = THEME_ICONS[themeSetting]; b.title = b.ariaLabel = `Theme: ${themeSetting}`;
+  b.innerHTML = icon(ICONS[themeSetting === 'auto' ? 'auto' : themeSetting === 'light' ? 'sun' : 'moon']);
+  b.dataset.tip = `Theme: ${themeSetting}`; b.setAttribute('aria-label', `Theme: ${themeSetting}`);
   if (typeof render === 'function' && doc) render();
 }
 darkQuery.addEventListener?.('change', applyTheme);
@@ -239,6 +251,13 @@ function render() {
   const r = devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = Theme.paper(); ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (view.z >= .3) { // a faint dot grid that moves and scales with the drawing
+    let step = 24 * view.z;
+    while (step < 14) step *= 2;
+    ctx.fillStyle = Theme.dark ? '#2b2f37' : '#d5d9e0';
+    const dot = Math.max(1, Math.round(1.4 * r)), s = step * r, ox = ((view.x * r) % s + s) % s, oy = ((view.y * r) % s + s) % s;
+    for (let x = ox; x < canvas.width; x += s) for (let y = oy; y < canvas.height; y += s) ctx.fillRect(Math.round(x - dot / 2), Math.round(y - dot / 2), dot, dot);
+  }
   ctx.setTransform(r * view.z, 0, 0, r * view.z, r * view.x, r * view.y);
   for (const el of elements) {
     if (editor?.id !== el.id) drawElement(ctx, el);
@@ -751,13 +770,13 @@ function refresh() {
 
 function makeButton(parent, html, label, data, onClick) {
   const b = document.createElement('button');
-  b.innerHTML = html; b.title = label; b.setAttribute('aria-label', label);
+  b.innerHTML = html; b.dataset.tip = label; b.setAttribute('aria-label', label.replace(/ \(.+\)$/, ''));
   Object.assign(b.dataset, data);
   b.onclick = onClick;
   parent.append(b);
 }
 for (const [name, key, path] of TOOLS)
-  makeButton($('tools'), icon(path), `${name} (${key})`, { tool: name }, () => { finishText(); setTool(name); });
+  makeButton($('tools'), icon(path), `${LABELS[name]} (${key})`, { tool: name }, () => { finishText(); setTool(name); });
 /* Network shapes share one toolbar button, which opens a panel to pick from. */
 const deviceIcon = type => {
   const d = DEVICES[type], wide = 36, k = wide / Math.max(d.w, d.h * 1.3);
@@ -769,8 +788,13 @@ for (const [type, d] of Object.entries(DEVICES))
 makeButton($('tools'), icon('M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4'), 'Network shapes (N)', { network: '' },
   () => { finishText(); closeMenu(); $('network').hidden = !$('network').hidden; });
 $('tools').insertBefore($('tools').lastChild, $('tools').querySelector('[data-tool="laser"]'));
-makeButton($('tools'), '✨ Smart', 'Smart draw (S)', {}, () => { finishText(); setSmart(!smart); });
+makeButton($('tools'), `${icon(ICONS.sparkle)}Smart`, 'Smart draw: turns rough shapes into clean ones (S)', {}, () => { finishText(); setSmart(!smart); });
 $('tools').lastChild.className = 'smart';
+// Thin dividers group the tools by purpose.
+for (const before of ['[data-tool="rounded"]', '[data-tool="arrow"]', '[data-tool="pen"]', '[data-network]', '[data-tool="laser"]', '.smart']) {
+  const sep = document.createElement('span'); sep.className = 'sep';
+  $('tools').insertBefore(sep, $('tools').querySelector(before));
+}
 for (const c of STROKES) makeButton($('strokes'), `<span class="swatch" style="background:${c}"></span>`, 'Line color ' + c, { value: c }, () => applyStyle({ stroke: c }));
 for (const c of FILLS) makeButton($('fills'), c === 'none' ? '<span class="swatch none"></span>' : `<span class="swatch" style="background:${c}"></span>`, c === 'none' ? 'No fill' : 'Fill ' + c, { value: c }, () => applyStyle({ fill: c }));
 for (const w of WIDTHS) makeButton($('widths'), `<span style="display:inline-block;width:20px;height:${w}px;background:currentColor;vertical-align:middle;border-radius:4px"></span>`, 'Line width ' + w, { value: w }, () => applyStyle({ sw: w }));
@@ -818,6 +842,43 @@ $('bold').onclick = toggleBold;
 $('bigger').onclick = () => resizeText(1);
 $('del').onclick = removeSelected;
 $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
+$('zoomIn').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z * 1.25);
+$('zoomOut').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, view.z / 1.25);
+
+/* Icons for the fixed buttons, and a tooltip with the shortcut in place of the slow built-in one. */
+for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(ICONS[el.dataset.icon]);
+for (const el of document.querySelectorAll('[title]')) { el.dataset.tip = el.title; el.removeAttribute('title'); }
+{
+  const tip = $('tip');
+  let tipTimer = 0;
+  const hideTip = () => { clearTimeout(tipTimer); tip.hidden = true; };
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest?.('[data-tip]');
+    hideTip();
+    if (!el || el.disabled) return;
+    tipTimer = setTimeout(() => {
+      const [, label, key] = el.dataset.tip.match(/^(.*?)(?: \((.+)\))?$/s);
+      tip.replaceChildren(label);
+      if (key) { const k = document.createElement('kbd'); k.textContent = key; tip.append(k); }
+      tip.hidden = false;
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+      tip.style.top = (r.top > innerHeight / 2 ? r.top - h - 8 : r.bottom + 8) + 'px';
+    }, 400);
+  });
+  document.addEventListener('pointerdown', hideTip, true);
+  document.addEventListener('pointerleave', hideTip);
+}
+
+/* Export menu */
+const exportMenu = $('exportMenu'), closeExport = () => { exportMenu.hidden = true; $('exportBtn').setAttribute('aria-expanded', 'false'); };
+$('exportBtn').onclick = () => {
+  finishText(); closeMenu(); $('network').hidden = true;
+  exportMenu.hidden = !exportMenu.hidden; $('exportBtn').setAttribute('aria-expanded', String(!exportMenu.hidden));
+};
+for (const id of ['png', 'save', 'open']) $(id).addEventListener('click', closeExport);
+document.addEventListener('pointerdown', e => { if (!exportMenu.hidden && !e.target.closest('#exportMenu, #exportBtn')) closeExport(); }, true);
 
 addEventListener('keydown', e => {
   if (e.target.matches('input, textarea')) return;
@@ -843,7 +904,7 @@ addEventListener('keydown', e => {
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'n') $('network').hidden = !$('network').hidden;
-  else if (k === 'escape') { $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
+  else if (k === 'escape') { closeExport(); $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
@@ -862,8 +923,12 @@ function showList() {
     makeButton(li, '', 'Open diagram', {}, () => { persist(); const next = Store.load(d.id); if (next) openDoc(next); $('drawer').hidden = true; });
     li.firstChild.className = 'pick' + (d.id === doc.id ? ' on' : '');
     li.firstChild.textContent = d.name;
-    makeButton(li, '✕', 'Delete ' + d.name, {}, function () {
-      if (this.textContent !== 'Delete?') { this.textContent = 'Delete?'; setTimeout(() => this.textContent = '✕', 3000); return; }
+    makeButton(li, icon(ICONS.trash), 'Delete ' + d.name, {}, function () {
+      if (!this.classList.contains('confirm')) {
+        this.classList.add('confirm'); this.textContent = 'Delete?';
+        setTimeout(() => { this.classList.remove('confirm'); this.innerHTML = icon(ICONS.trash); }, 3000);
+        return;
+      }
       Store.remove(d.id); Cloud.remove(d.id);
       if (d.id === doc.id) {
         dirty = false;
