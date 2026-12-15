@@ -1,5 +1,5 @@
 /* Geometry and drawing for every element type. No dependencies. */
-const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse'];
+const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse', ...Object.keys(DEVICES)];
 const PATHS = ['line', 'arrow', 'pen'];
 const LINKS = ['line', 'arrow']; // paths that can carry a label
 const canLabel = el => BOXES.includes(el.type) || LINKS.includes(el.type);
@@ -97,8 +97,15 @@ function localBounds(el) {
   return { x: el.x, y: el.y, w: el.w, h: el.h };
 }
 
-/* Where the label of a line or arrow sits: centred halfway along it. */
+/* Labels of lines, arrows and network shapes sit outside the usual box. */
+const outsideLabel = el => !!el.text && (LINKS.includes(el.type) || isDevice(el));
+
+/* Where such a label sits: halfway along a line, or under a network shape. */
 function labelBox(el) {
+  if (isDevice(el)) {
+    const { w, h } = textSize(el.text, el.size, el.bold), pad = 6;
+    return { x: el.x + el.w / 2 - w / 2 - pad, y: el.y + el.h + 4, w: w + pad * 2, h };
+  }
   const path = trace(el), lengths = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
   let left = lengths.reduce((a, b) => a + b, 0) / 2, i = 0;
   while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
@@ -109,7 +116,13 @@ function labelBox(el) {
 
 /* The box around everything that is visible, labels included. */
 const drawnBounds = list => unionBounds(list.flatMap(el =>
-  LINKS.includes(el.type) && el.text ? [el, { type: 'rounded', ...labelBox(el) }] : [el]));
+  outsideLabel(el) ? [el, { type: 'line', points: labelCorners(el) }] : [el]));
+
+/* The corners of an outside label, turned along with its shape. */
+function labelCorners(el) {
+  const b = labelBox(el), corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+  return el.angle ? corners.map(p => rotatePoint(p, centerOf(localBounds(el)), el.angle)) : corners;
+}
 
 function unionBounds(list) {
   return bounds({ type: 'line', points: list.flatMap(el => {
@@ -146,6 +159,7 @@ function segmentDistance(px, py, [ax, ay], [bx, by]) {
 
 function outline(el) {
   const { x, y, w, h } = el;
+  if (isDevice(el)) return fitTo(el, DEVICES[el.type].hull || DEVICES[el.type].body);
   if (el.type === 'rounded') {
     const r = cornerRadius(w, h, el.ratio);
     const corners = [[x + w - r, y + r, -1], [x + w - r, y + h - r, 0], [x + r, y + h - r, 1], [x + r, y + r, 2]];
@@ -179,12 +193,12 @@ function hits(el, x, y, tolerance) {
     const b = bounds(el);
     return px >= b.x - tolerance && px <= b.x + b.w + tolerance && py >= b.y - tolerance && py <= b.y + b.h + tolerance;
   }
-  if (LINKS.includes(el.type) && el.text) {
+  if (outsideLabel(el)) {
     const b = labelBox(el);
     if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return true;
   }
   const points = PATHS.includes(el.type) ? trace(el) : outline(el);
-  if (BOXES.includes(el.type) && (el.fill !== 'none' || el.text) && inside(px, py, points)) return true;
+  if (BOXES.includes(el.type) && (el.fill !== 'none' || el.text || isDevice(el)) && inside(px, py, points)) return true;
   return points.some((p, i) => segmentDistance(px, py, p, points[i + 1] || p) <= tolerance + el.sw / 2);
 }
 
@@ -275,7 +289,7 @@ function paint(ctx, el) {
     ctx.restore();
   }
   else {
-    const edge = outline(el);
+    const edge = isDevice(el) ? fitTo(el, DEVICES[el.type].body) : outline(el);
     if (el.fill !== 'none' && !el.solid) scribble(ctx, edge, el);
     else if (el.fill !== 'none') {
       ctx.beginPath();
@@ -283,6 +297,8 @@ function paint(ctx, el) {
       ctx.fillStyle = el.fill; ctx.fill();
     }
     sketch(ctx, edge, el);
+    if (isDevice(el)) for (const line of DEVICES[el.type].lines)
+      sketch(ctx, fitTo(el, line), { ...el, sw: Math.max(1.5, el.sw * .8) });
   }
   for (const end of [0, 1]) {
     if (!hasHead(el, end)) continue;
@@ -294,13 +310,33 @@ function paint(ctx, el) {
     ctx.lineTo(x - head * Math.cos(angle + .45), y - head * Math.sin(angle + .45));
     ctx.stroke();
   }
-  if (LINKS.includes(el.type) && el.text && !el.hideText) {
-    const b = labelBox(el);
-    drawText(ctx, el, b.x + b.w / 2, b.y, 'center');
-  }
-  if (BOXES.includes(el.type) && el.text && !el.hideText) {
+  if (outsideLabel(el) && !el.hideText) paintLabel(ctx, el);
+  if (BOXES.includes(el.type) && !isDevice(el) && el.text && !el.hideText) {
     const t = textSize(el.text, el.size, el.bold);
     drawText(ctx, el, el.x + el.w / 2, el.y + (el.h - t.h) / 2, 'center');
+  }
+}
+
+function paintLabel(ctx, el) {
+  const b = labelBox(el);
+  if (isDevice(el)) { // a white edge keeps the name readable where a line runs under it
+    ctx.save();
+    ctx.font = fontOf(el.size, el.bold); ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    el.text.split('\n').forEach((line, i) => ctx.strokeText(line, b.x + b.w / 2, b.y + (i + .5) * el.size * LINE_HEIGHT));
+    ctx.restore();
+  }
+  drawText(ctx, el, b.x + b.w / 2, b.y, 'center');
+}
+
+/* Draws the names of network shapes again, above the lines drawn after them. */
+function drawNames(ctx, list) {
+  for (const el of list) {
+    if (!isDevice(el) || !el.text) continue;
+    const [cx, cy] = centerOf(localBounds(el));
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(el.angle || 0); ctx.translate(-cx, -cy);
+    paintLabel(ctx, el);
+    ctx.restore();
   }
 }
 

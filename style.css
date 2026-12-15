@@ -37,7 +37,12 @@ button:focus-visible, input:focus-visible { outline:2px solid var(--accent); }
 .actions { bottom:calc(8px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; }
 .tools .smart { font-size:13px; white-space:nowrap; margin-left:4px; }
 .tools .smart:not(.on) { opacity:.6; box-shadow:inset 0 0 0 1px var(--line); }
+#network { position:fixed; z-index:6; top:calc(116px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); display:grid; grid-template-columns:repeat(4, 92px); gap:4px; padding:6px; max-width:calc(100vw - 16px); overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 20px #00000033; }
+#network button { height:76px; min-width:0; padding:4px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; font-size:12px; line-height:1.15; }
+#network svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; margin:auto; }
+@media (max-width: 420px) { #network { grid-template-columns:repeat(3, 92px); } }
 @media (min-width: 1100px) {
+  #network { top:calc(62px + env(safe-area-inset-top)); }
   .tools { top:calc(8px + env(safe-area-inset-top)); }
   .styles { bottom:calc(8px + env(safe-area-inset-bottom)); left:8px; transform:none; }
   .actions { left:auto; right:8px; transform:none; }

@@ -11,6 +11,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Features
 - Hand-drawn look with no sharp corners: rounded rectangle (hold Shift for a square), diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes and on lines and arrows
+- Network shapes (the Network button, or N): router, switch, firewall, wireless access point, wireless controller, server, PC / laptop and cloud. Pick one, then tap to place it or drag to size it; its name goes underneath
 - Smart draw (S): a rough freehand rounded rectangle or square, diamond, ellipse, line, or straight, curved or right-angled arrow becomes a clean shape; a curved or bent stroke becomes a bent line, and a head can be drawn with it or just after it; any other stroke is removed. Turn it off to draw freehand
 - Arrow heads on either or both ends: draw a "V" or a barb on any line's tip with Smart draw, or select the line and tap the button past an end
 - Bend a straight arrow or line by dragging its middle handle
@@ -35,6 +36,7 @@ V select, H hand, R rounded rectangle, D diamond, O ellipse, A arrow, L line, P 
 S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
 
 ## Files
+- `devices.js`: the network symbols
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
 - `bind.js`: arrows that stick to shapes

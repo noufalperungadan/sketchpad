@@ -228,6 +228,7 @@ function render() {
     // While typing, the text box stands in for the label; a line keeps its gap the size of what is typed.
     else if (el.type !== 'text') drawElement(ctx, { ...el, text: editor.area.value, size: editor.el.size, bold: editor.el.bold, hideText: true });
   }
+  drawNames(ctx, elements.filter(el => el.id !== editor?.id));
   const z = view.z;
   ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 1 / z;
   if (selected.size) {
@@ -288,6 +289,7 @@ canvas.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (editor) { finishText(); return; }
   $('drawer').hidden = true;
+  $('network').hidden = true;
   closeMenu();
   document.activeElement?.blur();
   if (e.pointerType === 'pen') penSeen = true;
@@ -318,6 +320,7 @@ canvas.addEventListener('pointerdown', e => {
   else if (tool === 'text') action = { ...base, kind: 'text' };
   else {
     const el = { id: newId(), seed: newSeed(), type: tool, ...style, size: 24, text: '' };
+    if (isDevice(el)) el.size = 18;
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
     else Object.assign(el, { x, y, w: 0, h: 0 });
     action = { ...base, kind: 'create', el, before: snapshot() };
@@ -416,7 +419,10 @@ canvas.addEventListener('pointermove', e => {
       if (el.type === 'pen') for (const c of (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e])) el.points.push(world(c));
       else if (el.points) el.points[1] = e.shiftKey ? snapAngle(action.x, action.y, x, y) : [x, y];
       else {
-        if (e.shiftKey) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * (Math.sign(dx) || 1); y = action.y + s * (Math.sign(dy) || 1); }
+        if (isDevice(el)) {
+          const { w, h } = DEVICES[el.type], scale = Math.max(Math.abs(dx) / w, Math.abs(dy) / h);
+          x = action.x + w * scale * (Math.sign(dx) || 1); y = action.y + h * scale * (Math.sign(dy) || 1);
+        } else if (e.shiftKey) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * (Math.sign(dx) || 1); y = action.y + s * (Math.sign(dy) || 1); }
         Object.assign(el, boxBetween(action.x, action.y, x, y));
       }
       break;
@@ -500,6 +506,13 @@ function release(e) {
   const done = action;
   action = null;
   if (done.kind === 'laser') { if (e.pointerType !== 'mouse') Laser.point(null); lastTap = null; return; }
+  if (done.kind === 'create' && isDevice(done.el) && (done.far < (e.pointerType === 'mouse' ? 5 : 10))) {
+    const { w, h } = DEVICES[done.el.type];
+    Object.assign(done.el, { x: done.x - w / 2, y: done.y - h / 2, w, h });
+    lastTap = null;
+    commit(done.before); edit(done.el.id);
+    return;
+  }
   if (isTap(done, e)) return tapped(done);
   lastTap = null;
   if (done.kind === 'endpoint') {
@@ -627,20 +640,22 @@ function editText(target, x, y) {
     elements.push(el);
   }
   const link = LINKS.includes(el.type);
+  const device = isDevice(el), outside = link || device;
   if (link && !el.text) el.size = 20;
-  const box = BOXES.includes(el.type), area = document.createElement('textarea');
+  if (device && !el.text) el.size = 18;
+  const box = BOXES.includes(el.type) && !device, area = document.createElement('textarea');
   area.className = 'editor';
   area.value = el.text;
   area.setAttribute('aria-label', 'Text');
   const fit = () => {
     const t = textSize(area.value || ' ', el.size, el.bold), w = Math.max(t.w + el.size, 40);
-    const at = link ? labelBox({ ...el, text: area.value || ' ' }) : null;
+    const at = outside ? labelBox({ ...el, text: area.value || ' ' }) : null;
     const left = at ? at.x + at.w / 2 - w / 2 : box ? el.x + el.w / 2 - w / 2 : el.x;
     const top = at ? at.y : box ? el.y + (el.h - t.h) / 2 : el.y;
     Object.assign(area.style, {
       left: left * view.z + view.x + 'px', top: top * view.z + view.y + 'px',
       width: w * view.z + 'px', height: t.h * view.z + 'px', color: el.stroke,
-      font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box || link ? 'center' : 'left',
+      font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box || outside ? 'center' : 'left',
       transform: `rotate(${el.angle || 0}rad)`,
     });
   };
@@ -673,6 +688,7 @@ function finishText() {
 /* ---------- controls ---------- */
 function setTool(next) {
   tool = next;
+  $('network').hidden = true;
   editing = false;
   if (next !== 'select') selected.clear();
   if (next !== 'laser') Laser.clear();
@@ -691,6 +707,8 @@ function applyStyle(patch) {
 }
 function refresh() {
   for (const b of $('tools').querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === tool);
+  $('tools').querySelector('[data-network]').classList.toggle('on', Object.hasOwn(DEVICES, tool));
+  for (const b of $('network').children) b.classList.toggle('on', b.dataset.device === tool);
   const toggle = $('tools').querySelector('.smart');
   toggle.classList.toggle('on', smart);
   toggle.setAttribute('aria-pressed', smart);
@@ -718,6 +736,17 @@ function makeButton(parent, html, label, data, onClick) {
 }
 for (const [name, key, path] of TOOLS)
   makeButton($('tools'), icon(path), `${name} (${key})`, { tool: name }, () => { finishText(); setTool(name); });
+/* Network shapes share one toolbar button, which opens a panel to pick from. */
+const deviceIcon = type => {
+  const d = DEVICES[type], wide = 36, k = wide / Math.max(d.w, d.h * 1.3);
+  const path = list => 'M' + list.map(([x, y]) => `${(x * d.w * k + 2).toFixed(1)} ${(y * d.h * k + 2).toFixed(1)}`).join('L');
+  return `<svg viewBox="0 0 ${d.w * k + 4} ${d.h * k + 4}" width="${d.w * k + 4}" height="${d.h * k + 4}" aria-hidden="true"><path d="${[d.body, ...d.lines].map(path).join('')}"/></svg>`;
+};
+for (const [type, d] of Object.entries(DEVICES))
+  makeButton($('network'), `${deviceIcon(type)}<span>${d.name}</span>`, d.name, { device: type }, () => { $('network').hidden = true; setTool(type); });
+makeButton($('tools'), icon('M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4'), 'Network shapes (N)', { network: '' },
+  () => { finishText(); closeMenu(); $('network').hidden = !$('network').hidden; });
+$('tools').insertBefore($('tools').lastChild, $('tools').querySelector('[data-tool="laser"]'));
 makeButton($('tools'), '✨ Smart', 'Smart draw (S)', {}, () => { finishText(); setSmart(!smart); });
 $('tools').lastChild.className = 'smart';
 for (const c of STROKES) makeButton($('strokes'), `<span class="swatch" style="background:${c}"></span>`, 'Line color ' + c, { value: c }, () => applyStyle({ stroke: c }));
@@ -791,7 +820,8 @@ addEventListener('keydown', e => {
   else if (k === '[') resizeText(-1);
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
-  else if (k === 'escape') { $('drawer').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
+  else if (k === 'n') $('network').hidden = !$('network').hidden;
+  else if (k === 'escape') { $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
@@ -859,6 +889,7 @@ $('png').onclick = () => {
   c.fillStyle = '#fff'; c.fillRect(0, 0, out.width, out.height);
   c.scale(scale, scale); c.translate(pad - b.x, pad - b.y);
   elements.forEach(el => drawElement(c, el));
+  drawNames(c, elements);
   out.toBlob(blob => blob ? download(blob, fileName('.png')) : toast('Could not make the image.'));
 };
 $('open').onclick = () => $('file').click();
