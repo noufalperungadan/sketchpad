@@ -1,6 +1,8 @@
 /* Geometry and drawing for every element type. No dependencies. */
 const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse'];
 const PATHS = ['line', 'arrow', 'pen'];
+const LINKS = ['line', 'arrow']; // paths that can carry a label
+const canLabel = el => BOXES.includes(el.type) || LINKS.includes(el.type);
 const FONT = "'Kalam', 'Comic Sans MS', cursive";
 const fontOf = (size, bold) => `${bold ? 700 : 300} ${size}px ${FONT}`;
 const LINE_HEIGHT = 1.35;
@@ -95,6 +97,20 @@ function localBounds(el) {
   return { x: el.x, y: el.y, w: el.w, h: el.h };
 }
 
+/* Where the label of a line or arrow sits: centred halfway along it. */
+function labelBox(el) {
+  const path = trace(el), lengths = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
+  let left = lengths.reduce((a, b) => a + b, 0) / 2, i = 0;
+  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+  const a = path[i], b = path[i + 1] || a, t = lengths[i] ? left / lengths[i] : 0;
+  const { w, h } = textSize(el.text, el.size, el.bold), pad = 6;
+  return { x: a[0] + (b[0] - a[0]) * t - w / 2 - pad, y: a[1] + (b[1] - a[1]) * t - h / 2, w: w + pad * 2, h };
+}
+
+/* The box around everything that is visible, labels included. */
+const drawnBounds = list => unionBounds(list.flatMap(el =>
+  LINKS.includes(el.type) && el.text ? [el, { type: 'rounded', ...labelBox(el) }] : [el]));
+
 function unionBounds(list) {
   return bounds({ type: 'line', points: list.flatMap(el => {
     const b = bounds(el);
@@ -162,6 +178,10 @@ function hits(el, x, y, tolerance) {
   if (el.type === 'text') {
     const b = bounds(el);
     return px >= b.x - tolerance && px <= b.x + b.w + tolerance && py >= b.y - tolerance && py <= b.y + b.h + tolerance;
+  }
+  if (LINKS.includes(el.type) && el.text) {
+    const b = labelBox(el);
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return true;
   }
   const points = PATHS.includes(el.type) ? trace(el) : outline(el);
   if (BOXES.includes(el.type) && (el.fill !== 'none' || el.text) && inside(px, py, points)) return true;
@@ -243,7 +263,17 @@ function paint(ctx, el) {
       ctx.lineTo(...p[p.length - 1]);
     }
     ctx.stroke();
-  } else if (PATHS.includes(el.type)) sketch(ctx, trace(el), el);
+  } else if (PATHS.includes(el.type)) {
+    const gap = LINKS.includes(el.type) && el.text && labelBox(el);
+    ctx.save();
+    if (gap) { // leave the line out behind its label
+      ctx.beginPath();
+      ctx.rect(-1e6, -1e6, 2e6, 2e6); ctx.rect(gap.x, gap.y, gap.w, gap.h);
+      ctx.clip('evenodd');
+    }
+    sketch(ctx, trace(el), el);
+    ctx.restore();
+  }
   else {
     const edge = outline(el);
     if (el.fill !== 'none' && !el.solid) scribble(ctx, edge, el);
@@ -264,7 +294,11 @@ function paint(ctx, el) {
     ctx.lineTo(x - head * Math.cos(angle + .45), y - head * Math.sin(angle + .45));
     ctx.stroke();
   }
-  if (BOXES.includes(el.type) && el.text) {
+  if (LINKS.includes(el.type) && el.text && !el.hideText) {
+    const b = labelBox(el);
+    drawText(ctx, el, b.x + b.w / 2, b.y, 'center');
+  }
+  if (BOXES.includes(el.type) && el.text && !el.hideText) {
     const t = textSize(el.text, el.size, el.bold);
     drawText(ctx, el, el.x + el.w / 2, el.y + (el.h - t.h) / 2, 'center');
   }

@@ -10,12 +10,12 @@ Open `index.html` in a browser, or serve the folder:
 Any static host (for example GitHub Pages) can serve it as it is.
 
 ## Features
-- Hand-drawn look with no sharp corners: rounded rectangle, rounded square, diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes
+- Hand-drawn look with no sharp corners: rounded rectangle (hold Shift for a square), diamond, ellipse, arrow, line, freehand pen, text, labels inside shapes and on lines and arrows
 - Smart draw (S): a rough freehand rounded rectangle or square, diamond, ellipse, line, or straight, curved or right-angled arrow becomes a clean shape; a curved or bent stroke becomes a bent line, and a head can be drawn with it or just after it; any other stroke is removed. Turn it off to draw freehand
 - Arrow heads on either or both ends: draw a "V" or a barb on any line's tip with Smart draw, or select the line and tap the button past an end
 - Bend a straight arrow or line by dragging its middle handle
 - Double-click an item to select it, then resize or rotate; click outside to return to the pen
-- Triple-click to type: a label inside a shape, or text on empty canvas
+- Triple-click to type: a label inside a shape or on a line or arrow, or text on empty canvas
 - Select, move, resize, rotate, duplicate, delete, eraser, undo and redo
 - Coloured shapes are filled with scribbled strokes; the button beside the fill colours switches to a flat fill
 - Right-click (or press and hold) an item to duplicate or delete it
@@ -31,7 +31,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Export as PNG or as a `.json` file, and import that file
 
 ## Shortcuts
-V select, H hand, R rounded rectangle, Q rounded square, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
+V select, H hand, R rounded rectangle, D diamond, O ellipse, A arrow, L line, P pen, T text, E eraser.
 S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select all. Hold Shift for squares, circles and 45° lines.
 
 ## Files

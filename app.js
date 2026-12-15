@@ -6,7 +6,6 @@ const TOOLS = [
   ['select', 'V', 'M5 3l14 8-6 1.5L10 19z'],
   ['hand', 'H', 'M8 12V5.5a1.5 1.5 0 013 0V11V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6 7-3 0-4-1.5-7-7-1-2 1-3 2.5-1L8 15z'],
   ['rounded', 'R', 'M8 6h9a4 4 0 014 4v4a4 4 0 01-4 4H7a4 4 0 01-4-4v-4a4 4 0 014-4z'],
-  ['square', 'Q', 'M9 5h6a4 4 0 014 4v6a4 4 0 01-4 4H9a4 4 0 01-4-4V9a4 4 0 014-4z'],
   ['diamond', 'D', 'M12 3l9 9-9 9-9-9z'],
   ['ellipse', 'O', 'M3 12a9 7 0 1018 0a9 7 0 10-18 0'],
   ['arrow', 'A', 'M5 19L19 5M9 5h10v10'],
@@ -38,7 +37,7 @@ function openDoc(next) {
   selected.clear(); past = []; future = []; action = null; dirty = false;
   view = { x: 0, y: 0, z: 1 };
   if (elements.length) {
-    const b = unionBounds(elements);
+    const b = drawnBounds(elements);
     view.z = Math.max(.1, Math.min(1, (innerWidth - 80) / (b.w || 1), (innerHeight - 260) / (b.h || 1)));
     view.x = innerWidth / 2 - (b.x + b.w / 2) * view.z;
     view.y = innerHeight / 2 - (b.y + b.h / 2) * view.z;
@@ -129,7 +128,7 @@ function reorder(toFront) {
 const picked = () => elements.filter(e => selected.has(e.id));
 
 /* ---------- text size ---------- */
-const hasText = el => el.type === 'text' || (BOXES.includes(el.type) && !!el.text);
+const hasText = el => el.type === 'text' || (canLabel(el) && !!el.text);
 let sizing = null, scrolled = 0;
 
 function resizeText(steps) {
@@ -157,7 +156,7 @@ function toggleBold() {
     const { el, fit, id } = editor;
     style.bold = el.bold = !el.bold; // `el` is the element being typed into
     elements = elements.map(e => e.id === id ? el : e);
-    fit(); refresh();
+    fit(); render(); refresh();
   } else {
     const written = picked().filter(hasText);
     applyStyle({ bold: !(written[0] || style).bold });
@@ -201,6 +200,13 @@ function handles() {
       const [a, b] = points;
       out.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, bend: true });
     }
+    const label = list[0].text && labelBox(list[0]);
+    if (label) for (const h of out) { // a middle handle moves below the label instead of covering it
+      if (h.end === 0 || h.end === points.length - 1 || h.x < label.x || h.x > label.x + label.w ||
+          h.y < label.y || h.y > label.y + label.h) continue;
+      h.lift = label.y + label.h + 8 / view.z - h.y;
+      h.y += h.lift;
+    }
     for (const end of [0, 1]) { // a button just past each end adds or removes its head
       const t = tipOf(list[0], end);
       out.push({ x: t.x + t.dx * 34 / view.z, y: t.y + t.dy * 34 / view.z, toggle: end, dx: t.dx, dy: t.dy, on: hasHead(list[0], end) });
@@ -219,7 +225,8 @@ function render() {
   ctx.setTransform(r * view.z, 0, 0, r * view.z, r * view.x, r * view.y);
   for (const el of elements) {
     if (editor?.id !== el.id) drawElement(ctx, el);
-    else if (BOXES.includes(el.type)) drawElement(ctx, { ...el, text: '' });
+    // While typing, the text box stands in for the label; a line keeps its gap the size of what is typed.
+    else if (el.type !== 'text') drawElement(ctx, { ...el, text: editor.area.value, size: editor.el.size, bold: editor.el.bold, hideText: true });
   }
   const z = view.z;
   ctx.strokeStyle = '#3b5bdb'; ctx.lineWidth = 1 / z;
@@ -257,6 +264,7 @@ const boxBetween = (ax, ay, bx, by) => ({ x: Math.min(ax, bx), y: Math.min(ay, b
 const topHit = (x, y) => elements.findLast(el => hits(el, x, y, 8 / view.z));
 // For typing, anywhere inside a shape counts, even when it has no fill.
 const textTarget = (x, y) => elements.findLast(el => el.type === 'text' ? hits(el, x, y, 8 / view.z)
+  : LINKS.includes(el.type) ? hits(el, x, y, 10 / view.z)
   : BOXES.includes(el.type) && inside(...unrotate(el, x, y), outline(el)));
 
 function zoomAt(cx, cy, z) {
@@ -309,10 +317,10 @@ canvas.addEventListener('pointerdown', e => {
   else if (tool === 'eraser') { action = { ...base, kind: 'erase', before: snapshot() }; erase(x, y); }
   else if (tool === 'text') action = { ...base, kind: 'text' };
   else {
-    const el = { id: newId(), seed: newSeed(), type: tool === 'square' ? 'rounded' : tool, ...style, size: 24, text: '' };
+    const el = { id: newId(), seed: newSeed(), type: tool, ...style, size: 24, text: '' };
     if (PATHS.includes(tool)) el.points = tool === 'pen' ? [[x, y]] : [[x, y], [x, y]];
     else Object.assign(el, { x, y, w: 0, h: 0 });
-    action = { ...base, kind: 'create', el, before: snapshot(), square: tool === 'square' };
+    action = { ...base, kind: 'create', el, before: snapshot() };
     selected.clear();
     elements.push(el);
   }
@@ -408,7 +416,7 @@ canvas.addEventListener('pointermove', e => {
       if (el.type === 'pen') for (const c of (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e])) el.points.push(world(c));
       else if (el.points) el.points[1] = e.shiftKey ? snapAngle(action.x, action.y, x, y) : [x, y];
       else {
-        if (e.shiftKey || action.square) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * (Math.sign(dx) || 1); y = action.y + s * (Math.sign(dy) || 1); }
+        if (e.shiftKey) { const s = Math.max(Math.abs(dx), Math.abs(dy)); x = action.x + s * (Math.sign(dx) || 1); y = action.y + s * (Math.sign(dy) || 1); }
         Object.assign(el, boxBetween(action.x, action.y, x, y));
       }
       break;
@@ -454,13 +462,13 @@ canvas.addEventListener('pointermove', e => {
     case 'endpoint': {
       const o = action.originals[0], points = o.points.map(q => [...q]);
       const other = points[action.handle.end ? action.handle.end - 1 : 1];
-      points[action.handle.end] = e.shiftKey ? snapAngle(...other, x, y) : [x, y];
+      points[action.handle.end] = e.shiftKey ? snapAngle(...other, x, y) : [x, y - (action.handle.lift || 0)];
       replace([{ ...o, points }]);
       break;
     }
     case 'bend': {
       const o = action.originals[0], [a, b] = o.points;
-      replace([{ ...o, curve: true, points: [a, [x, y], b] }]);
+      replace([{ ...o, curve: true, points: [a, [x, y - (action.handle.lift || 0)], b] }]);
       break;
     }
     case 'marquee':
@@ -544,7 +552,7 @@ function setSmart(on) {
 /* ---------- clicks: two select, three type ---------- */
 const isTap = (done, e) => !['text', 'erase', 'pan'].includes(done.kind) || (done.kind === 'pan' && penSeen && tool !== 'hand')
   ? done.far < (e.pointerType === 'mouse' ? 5 : 10) && e.timeStamp - done.time < 350 &&
-    !['resize', 'rotate', 'endpoint', 'bend'].includes(done.kind) && tool !== 'eraser'
+    !['resize', 'rotate', 'endpoint'].includes(done.kind) && tool !== 'eraser'
   : false;
 
 function edit(ids) {
@@ -588,7 +596,7 @@ canvas.addEventListener('wheel', e => {
   if (e.ctrlKey || e.metaKey) return zoomAt(e.clientX, e.clientY, view.z * Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) / 100));
   // Scrolling over selected text changes its size; anywhere else it moves the canvas.
   const [x, y] = world(e);
-  if (tool === 'select' && picked().some(hasText) && insideSelection(x, y)) {
+  if (tool === 'select' && picked().some(hasText) && (insideSelection(x, y) || picked().some(el => hits(el, x, y, 8 / view.z)))) {
     const pixels = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY; // some browsers count lines
     scrolled += Math.max(-40, Math.min(40, pixels)); // one wheel notch is one step
     const steps = Math.trunc(scrolled / 40);
@@ -611,31 +619,34 @@ for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type,
 /* ---------- text editing ---------- */
 function editText(target, x, y) {
   finishText();
-  const usable = target && (target.type === 'text' || BOXES.includes(target.type));
+  const usable = target && (target.type === 'text' || canLabel(target));
   const before = snapshot();
   let el = usable ? target : null;
   if (!el) {
     el = { id: newId(), seed: newSeed(), type: 'text', x, y: y - 15, ...style, fill: 'none', size: 24, text: '' };
     elements.push(el);
   }
+  const link = LINKS.includes(el.type);
+  if (link && !el.text) el.size = 20;
   const box = BOXES.includes(el.type), area = document.createElement('textarea');
   area.className = 'editor';
   area.value = el.text;
   area.setAttribute('aria-label', 'Text');
   const fit = () => {
     const t = textSize(area.value || ' ', el.size, el.bold), w = Math.max(t.w + el.size, 40);
-    const left = box ? el.x + el.w / 2 - w / 2 : el.x;
-    const top = box ? el.y + (el.h - t.h) / 2 : el.y;
+    const at = link ? labelBox({ ...el, text: area.value || ' ' }) : null;
+    const left = at ? at.x + at.w / 2 - w / 2 : box ? el.x + el.w / 2 - w / 2 : el.x;
+    const top = at ? at.y : box ? el.y + (el.h - t.h) / 2 : el.y;
     Object.assign(area.style, {
       left: left * view.z + view.x + 'px', top: top * view.z + view.y + 'px',
       width: w * view.z + 'px', height: t.h * view.z + 'px', color: el.stroke,
-      font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box ? 'center' : 'left',
+      font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box || link ? 'center' : 'left',
       transform: `rotate(${el.angle || 0}rad)`,
     });
   };
   editor = { id: el.id, area, before, el, fit };
   selected.clear();
-  area.addEventListener('input', fit);
+  area.addEventListener('input', () => { fit(); render(); });
   area.addEventListener('blur', finishText);
   area.addEventListener('keydown', ev => {
     ev.stopPropagation();
@@ -841,7 +852,7 @@ $('save').onclick = () => {
 };
 $('png').onclick = () => {
   if (!elements.length) return toast('Draw something first.');
-  const b = unionBounds(elements), pad = 30;
+  const b = drawnBounds(elements), pad = 30;
   const scale = Math.min(2, 6000 / (b.w + pad * 2), 6000 / (b.h + pad * 2));
   const out = document.createElement('canvas'), c = out.getContext('2d');
   out.width = (b.w + pad * 2) * scale; out.height = (b.h + pad * 2) * scale;
