@@ -21,7 +21,7 @@ const FILLS = ['none', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
 const WIDTHS = [2, 4, 7];
 
 let doc, elements = [], selected = new Set(), tool = 'pen';
-let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0], solid: false };
+let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0], solid: false, bold: false };
 let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
 let action = null, editor = null, saveTimer = 0, dirty = false, penSeen = false, spaceHeld = false;
@@ -149,6 +149,19 @@ function resizeText(steps) {
   if (same) { future = []; changed(); } else commit(before);
   sizing = { time: performance.now(), before: past[past.length - 1], ids: [...selected].join() };
   render(); refresh();
+}
+
+/* Bold applies to the text being typed, else to what is selected, and to text made afterwards. */
+function toggleBold() {
+  if (editor) {
+    const { el, fit, id } = editor;
+    style.bold = el.bold = !el.bold; // `el` is the element being typed into
+    elements = elements.map(e => e.id === id ? el : e);
+    fit(); refresh();
+  } else {
+    const written = picked().filter(hasText);
+    applyStyle({ bold: !(written[0] || style).bold });
+  }
 }
 
 /* ---------- rendering ---------- */
@@ -610,22 +623,23 @@ function editText(target, x, y) {
   area.value = el.text;
   area.setAttribute('aria-label', 'Text');
   const fit = () => {
-    const t = textSize(area.value || ' ', el.size), w = Math.max(t.w + el.size, 40);
+    const t = textSize(area.value || ' ', el.size, el.bold), w = Math.max(t.w + el.size, 40);
     const left = box ? el.x + el.w / 2 - w / 2 : el.x;
     const top = box ? el.y + (el.h - t.h) / 2 : el.y;
     Object.assign(area.style, {
       left: left * view.z + view.x + 'px', top: top * view.z + view.y + 'px',
       width: w * view.z + 'px', height: t.h * view.z + 'px', color: el.stroke,
-      font: `${el.size * view.z}px/${LINE_HEIGHT} ${FONT}`, textAlign: box ? 'center' : 'left',
+      font: fontOf(el.size * view.z, el.bold), lineHeight: LINE_HEIGHT, textAlign: box ? 'center' : 'left',
       transform: `rotate(${el.angle || 0}rad)`,
     });
   };
-  editor = { id: el.id, area, before };
+  editor = { id: el.id, area, before, el, fit };
   selected.clear();
   area.addEventListener('input', fit);
   area.addEventListener('blur', finishText);
   area.addEventListener('keydown', ev => {
     ev.stopPropagation();
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'b') { ev.preventDefault(); toggleBold(); }
     if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) finishText();
   });
   document.body.append(area);
@@ -678,6 +692,8 @@ function refresh() {
     fillToggle.classList.toggle('on', on); fillToggle.setAttribute('aria-pressed', on);
   }
   $('smaller').hidden = $('bigger').hidden = !picked().some(hasText);
+  const bold = !!(editor ? editor.el : picked().find(hasText) || style).bold;
+  $('bold').classList.toggle('on', bold); $('bold').setAttribute('aria-pressed', bold);
   $('dup').disabled = $('del').disabled = !selected.size;
   $('zoom').textContent = Math.round(view.z * 100) + '%';
 }
@@ -735,6 +751,8 @@ $('undo').onclick = () => travel(past, future);
 $('redo').onclick = () => travel(future, past);
 $('dup').onclick = duplicate;
 $('smaller').onclick = () => resizeText(-1);
+$('bold').onpointerdown = e => e.preventDefault(); // keep the text box open while typing
+$('bold').onclick = toggleBold;
 $('bigger').onclick = () => resizeText(1);
 $('del').onclick = removeSelected;
 $('zoom').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1);
@@ -747,6 +765,7 @@ addEventListener('keydown', e => {
     if (k === 'z') { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
     else if (k === 'y') { e.preventDefault(); travel(future, past); }
     else if (k === 'd') { e.preventDefault(); duplicate(); }
+    else if (k === 'b') { e.preventDefault(); toggleBold(); }
     else if (k === 'c') { e.preventDefault(); copySelected(); }
     else if (k === 'x') { e.preventDefault(); cutSelected(); }
     else if (k === 'v') { e.preventDefault(); paste(); }
@@ -861,4 +880,4 @@ openDoc(Store.load(Store.current) || blankDoc('Untitled'));
 setTool('pen');
 resize();
 // The canvas cannot wait for a font by itself: draw again once it has arrived.
-document.fonts?.load("24px 'Patrick Hand'").then(render, () => {});
+for (const weight of [300, 700]) document.fonts?.load(`${weight} 24px 'Kalam'`).then(render, () => {});

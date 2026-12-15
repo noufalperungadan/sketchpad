@@ -25,6 +25,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Bring to front and send to back (Shift+] and Shift+[)
 - Opens with the pen selected
 - Laser pointer (K): drag to point; the trail fades and is never saved
+- Light or bold text (the B button, or Ctrl+B)
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file
@@ -45,6 +46,6 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 Diagrams stay in the browser that made them. Nothing is uploaded.
 
 ## License
-The handwriting font in `fonts/` is Patrick Hand, under the SIL Open Font License (`fonts/OFL.txt`); keep that file with the font.
+The handwriting font in `fonts/` is Kalam, under the SIL Open Font License (`fonts/OFL.txt`); keep that file with the font.
 
 Not chosen yet. Add a `LICENSE` file before publishing if others may reuse the code.

@@ -1,12 +1,13 @@
 /* Geometry and drawing for every element type. No dependencies. */
 const BOXES = ['rectangle', 'rounded', 'diamond', 'ellipse'];
 const PATHS = ['line', 'arrow', 'pen'];
-const FONT = "'Patrick Hand', 'Comic Sans MS', cursive";
-const LINE_HEIGHT = 1.25;
+const FONT = "'Kalam', 'Comic Sans MS', cursive";
+const fontOf = (size, bold) => `${bold ? 700 : 300} ${size}px ${FONT}`;
+const LINE_HEIGHT = 1.35;
 const measurer = document.createElement('canvas').getContext('2d');
 
-function textSize(text, size) {
-  measurer.font = `${size}px ${FONT}`;
+function textSize(text, size, bold) {
+  measurer.font = fontOf(size, bold);
   const lines = text.split('\n');
   return { w: Math.max(...lines.map(l => measurer.measureText(l).width)), h: lines.length * size * LINE_HEIGHT };
 }
@@ -90,7 +91,7 @@ function localBounds(el) {
     }
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
-  if (el.type === 'text') return { x: el.x, y: el.y, ...textSize(el.text, el.size) };
+  if (el.type === 'text') return { x: el.x, y: el.y, ...textSize(el.text, el.size, el.bold) };
   return { x: el.x, y: el.y, w: el.w, h: el.h };
 }
 
@@ -231,7 +232,7 @@ function drawElement(ctx, el) {
 
 function paint(ctx, el) {
   ctx.strokeStyle = el.stroke; ctx.lineWidth = el.sw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  if (el.type === 'text') return drawText(ctx, el.text, el.x, el.y, el.size, el.stroke, 'left');
+  if (el.type === 'text') return drawText(ctx, el, el.x, el.y, 'left');
   if (el.type === 'pen') { // already hand drawn
     const p = el.points;
     ctx.beginPath();
@@ -264,12 +265,12 @@ function paint(ctx, el) {
     ctx.stroke();
   }
   if (BOXES.includes(el.type) && el.text) {
-    const t = textSize(el.text, el.size);
-    drawText(ctx, el.text, el.x + el.w / 2, el.y + (el.h - t.h) / 2, el.size, el.stroke, 'center');
+    const t = textSize(el.text, el.size, el.bold);
+    drawText(ctx, el, el.x + el.w / 2, el.y + (el.h - t.h) / 2, 'center');
   }
 }
 
-function drawText(ctx, text, x, y, size, color, align) {
-  ctx.font = `${size}px ${FONT}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+function drawText(ctx, { text, size, bold, stroke }, x, y, align) {
+  ctx.font = fontOf(size, bold); ctx.fillStyle = stroke; ctx.textAlign = align; ctx.textBaseline = 'middle';
   text.split('\n').forEach((line, i) => ctx.fillText(line, x, y + (i + .5) * size * LINE_HEIGHT));
 }
