@@ -29,7 +29,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Light or bold text (the B button, or Ctrl+B)
 - Light and dark themes: the button beside the diagram name cycles Auto (follows your device), Light and Dark; PNG exports use the theme you see
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
-- Several diagrams, autosaved in the browser
+- Several diagrams, autosaved in the browser after every change (and while typing). Opened as a Claude artifact, they are also backed up to your own Claude account, so a refresh or a new browser keeps them (see cloud.js)
 - Export as PNG or as a `.json` file, and import that file
 
 ## Shortcuts
@@ -41,6 +41,7 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
 - `bind.js`: arrows that stick to shapes
+- `cloud.js`: optional backup to a Claude account (does nothing elsewhere)
 - `laser.js`: the pointer trail
 - `storage.js`: saving and file validation
 - `app.js`: tools, input and interface
