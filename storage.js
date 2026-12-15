@@ -11,9 +11,11 @@ const Store = (() => {
   return {
     list,
     load: id => parse(read(key(id)), null),
-    save(doc) {
+    /* `stamp` is the time it was last changed; a copy fetched from the account keeps its own. */
+    save(doc, stamp = Date.now()) {
+      doc.t = stamp;
       const index = list().filter(d => d.id !== doc.id);
-      index.unshift({ id: doc.id, name: doc.name });
+      index.unshift({ id: doc.id, name: doc.name, t: stamp });
       const a = write(key(doc.id), JSON.stringify(doc)), b = write(INDEX, JSON.stringify(index));
       return a && b;
     },

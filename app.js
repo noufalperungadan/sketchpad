@@ -67,9 +67,12 @@ function persist() {
   if (!dirty) return;
   dirty = false;
   doc.elements = elements;
-  if (!Store.save(doc)) toast('This browser is not saving. Export a file to keep your work.');
+  const kept = Store.save(doc);
+  Cloud.push(doc);
+  if (!kept && !Cloud.active) toast('This browser is not saving. Export a file to keep your work.');
 }
 function changed() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(persist, 400); }
+setInterval(() => { if (dirty) persist(); }, 4000); // a backstop, in case a change was never flagged
 
 /* ---------- history ---------- */
 const snapshot = () => JSON.stringify(elements);
@@ -675,7 +678,12 @@ function editText(target, x, y) {
   };
   editor = { id: el.id, area, before, el, fit };
   selected.clear();
-  area.addEventListener('input', () => { fit(); render(); });
+  area.addEventListener('input', () => {
+    fit(); render();
+    // Keep what is being typed, so a refresh in the middle of a sentence loses nothing.
+    elements = elements.map(e => e.id === el.id ? { ...e, text: area.value } : e);
+    changed();
+  });
   area.addEventListener('blur', finishText);
   area.addEventListener('keydown', ev => {
     ev.stopPropagation();
@@ -856,7 +864,7 @@ function showList() {
     li.firstChild.textContent = d.name;
     makeButton(li, '✕', 'Delete ' + d.name, {}, function () {
       if (this.textContent !== 'Delete?') { this.textContent = 'Delete?'; setTimeout(() => this.textContent = '✕', 3000); return; }
-      Store.remove(d.id);
+      Store.remove(d.id); Cloud.remove(d.id);
       if (d.id === doc.id) {
         dirty = false;
         const next = Store.list().map(x => Store.load(x.id)).find(Boolean);
@@ -928,13 +936,35 @@ $('file').onchange = async () => {
 
 /* ---------- start ---------- */
 addEventListener('resize', resize);
-addEventListener('pagehide', () => { finishText(); persist(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { finishText(); persist(); } });
+addEventListener('pagehide', () => { finishText(); persist(); Cloud.flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { finishText(); persist(); Cloud.flush(); } });
 // If another tab saves the diagram open here, show the newer copy.
 addEventListener('storage', e => {
   if (doc && e.key === Store.key(doc.id) && e.newValue && !dirty && !action && !editor) {
     const next = Store.load(doc.id), keep = { ...view };
     if (next) { openDoc(next); view = keep; render(); refresh(); }
+  }
+});
+/* Once the account copy is reachable: show where diagrams are kept, fetch newer or missing ones,
+   and send up any the account does not have yet. */
+Cloud.onState = on => { if (on) $('where').textContent = 'Diagrams are saved in this browser and backed up to your Claude account, so a refresh or a new browser keeps them. You can also export a file.'; };
+Cloud.ready.then(async link => {
+  if (!link) return;
+  const remote = await Cloud.pull(), had = new Set(remote.map(r => r.id));
+  const blank = !dirty && !elements.length && !Store.list().some(d => d.id === doc.id);
+  let reopen = null;
+  for (const r of remote) {
+    const local = Store.load(r.id);
+    if (local && (local.t || 0) >= r.t) continue;
+    const next = { id: r.id, name: r.name, elements: r.elements };
+    Store.save(next, r.t);
+    if (r.id === doc.id && !dirty && !action && !editor) reopen = next;
+  }
+  if (!reopen && blank && remote.length) reopen = Store.load([...remote].sort((a, b) => b.t - a.t)[0].id);
+  if (reopen) { const same = reopen.id === doc.id, keep = { ...view }; openDoc(reopen); if (same) { view = keep; render(); refresh(); } }
+  for (const entry of Store.list()) { // anything only this browser has goes up too
+    const local = Store.load(entry.id);
+    if (local && (!had.has(entry.id) || remote.find(r => r.id === entry.id).t < (local.t || 0))) Cloud.push(local);
   }
 });
 applyTheme();
