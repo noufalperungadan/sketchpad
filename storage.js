@@ -33,17 +33,21 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 
 /* Accept only well-formed elements from an imported or stored file. */
 function cleanElements(list) {
+  const seen = new Set();
+  const keepId = id => typeof id === 'string' && /^[a-z0-9]{4,40}$/.test(id) && !seen.has(id) ? (seen.add(id), id) : newId();
   const num = v => Number.isFinite(v);
   const color = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   return (Array.isArray(list) ? list : []).flatMap(e => {
     if (!e || !color(e.stroke)) return [];
-    const el = { id: newId(), solid: e.solid === true, angle: num(e.angle) ? e.angle : 0, seed: num(e.seed) ? e.seed : newSeed(), type: e.type === 'rectangle' ? 'rounded' : e.type, stroke: e.stroke, fill: color(e.fill) ? e.fill : 'none',
+    const el = { id: keepId(e.id), solid: e.solid === true, angle: num(e.angle) ? e.angle : 0, seed: num(e.seed) ? e.seed : newSeed(), type: e.type === 'rectangle' ? 'rounded' : e.type, stroke: e.stroke, fill: color(e.fill) ? e.fill : 'none',
       sw: num(e.sw) ? Math.min(Math.max(e.sw, 1), 20) : 2, size: num(e.size) ? Math.min(Math.max(e.size, 8), 400) : 20,
       text: typeof e.text === 'string' ? e.text.slice(0, 5000) : '' };
     if (PATHS.includes(e.type)) {
       const ok = Array.isArray(e.points) && e.points.length >= (e.type === 'pen' ? 1 : 2) &&
         e.points.every(p => Array.isArray(p) && num(p[0]) && num(p[1]));
-      return ok ? [{ ...el, curve: e.curve === true, both: e.both === true, points: e.points.map(p => [p[0], p[1]]) }] : [];
+      const spot = b => b && typeof b.id === 'string' && num(b.u) && num(b.v) ? { id: b.id, u: b.u, v: b.v } : null;
+      const bind = e.type !== 'pen' && Array.isArray(e.bind) ? [spot(e.bind[0]), spot(e.bind[1])] : null;
+      return ok ? [{ ...el, bind, curve: e.curve === true, both: e.both === true, points: e.points.map(p => [p[0], p[1]]) }] : [];
     }
     if (!num(e.x) || !num(e.y)) return [];
     if (e.type === 'text') return el.text ? [{ ...el, x: e.x, y: e.y }] : [];

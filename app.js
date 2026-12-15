@@ -19,7 +19,7 @@ const STROKES = ['#1f2328', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
 const FILLS = ['none', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
 const WIDTHS = [2, 4, 7];
 
-let doc, elements = [], selected = new Set(), tool = 'select';
+let doc, elements = [], selected = new Set(), tool = 'pen';
 let style = { stroke: STROKES[0], fill: 'none', sw: WIDTHS[0], solid: false };
 let view = { x: 0, y: 0, z: 1 };            // screen = world * z + offset
 let past = [], future = [];
@@ -60,6 +60,7 @@ function changed() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeo
 /* ---------- history ---------- */
 const snapshot = () => JSON.stringify(elements);
 function commit(before) {
+  elements = reflow(elements);
   if (before === snapshot()) return;
   past.push(before);
   if (past.length > 100) past.shift();
@@ -79,15 +80,49 @@ function removeSelected() {
   elements = elements.filter(e => !selected.has(e.id));
   selected.clear(); commit(before); render(); refresh();
 }
-function duplicate() {
-  if (!selected.size) return;
-  const before = snapshot();
-  const copies = picked().map(e => {
-    const b = bounds(e);
-    return { ...mapElement(e, b, { ...b, x: b.x + 20, y: b.y + 20 }), id: newId() };
+/* Copies of `list`, shifted. Bindings follow the copies; those to shapes left behind are dropped. */
+function copyOf(list, dx, dy) {
+  const ids = new Map(list.map(e => [e.id, newId()]));
+  return list.map(e => {
+    const b = bounds(e), moved = mapElement(e, b, { ...b, x: b.x + dx, y: b.y + dy });
+    const bind = e.bind?.map(end => end && ids.has(end.id) ? { ...end, id: ids.get(end.id) } : null);
+    return { ...moved, id: ids.get(e.id), ...(e.bind && { bind }) };
   });
+}
+function add(copies) {
+  const before = snapshot();
   elements.push(...copies);
-  selected = new Set(copies.map(e => e.id));
+  edit(new Set(copies.map(e => e.id)));
+  commit(before); render(); refresh();
+}
+function duplicate() {
+  if (selected.size) add(copyOf(picked(), 20, 20));
+}
+
+const CLIP = 'sketchpad:clipboard';
+let clip = null, pointer = null; // pointer: where the mouse last was, so that paste lands there
+function clipboard() {
+  try { return cleanElements(JSON.parse(localStorage.getItem(CLIP) ?? clip)); } catch { return cleanElements(JSON.parse(clip || '[]')); }
+}
+function copySelected() {
+  if (!selected.size) return;
+  clip = JSON.stringify(picked());
+  try { localStorage.setItem(CLIP, clip); } catch {}
+  toast('Copied');
+}
+function cutSelected() { copySelected(); removeSelected(); }
+function paste(at = pointer) {
+  const list = clipboard();
+  if (!list.length) return toast('Nothing to paste yet.');
+  const b = unionBounds(list);
+  const [x, y] = at ? [(at.x - view.x) / view.z, (at.y - view.y) / view.z]
+    : [(innerWidth / 2 - view.x) / view.z, (innerHeight / 2 - view.y) / view.z];
+  add(copyOf(list, x - b.x - b.w / 2, y - b.y - b.h / 2));
+}
+function reorder(toFront) {
+  if (!selected.size) return;
+  const before = snapshot(), chosen = picked(), rest = elements.filter(e => !selected.has(e.id));
+  elements = toFront ? [...rest, ...chosen] : [...chosen, ...rest];
   commit(before); render(); refresh();
 }
 const picked = () => elements.filter(e => selected.has(e.id));
@@ -277,6 +312,14 @@ function insideSelection(x, y) {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
 }
 
+/* A line being moved by itself lets go of shapes that are not moving with it. A dragged end lets go too. */
+function detach(el, handle) {
+  if (!el.bind) return el;
+  if (handle?.bend) return el;
+  const bind = el.bind.map((b, end) => !b || (handle?.end !== undefined ? (end ? handle.end !== 0 : handle.end === 0) : !selected.has(b.id)) ? null : b);
+  return { ...el, bind };
+}
+
 function startSelect(e, base) {
   const { x, y } = base;
   base.had = selected.size > 0;
@@ -291,7 +334,7 @@ function startSelect(e, base) {
   if (handle) {
     const from = unionBounds(picked());
     action = { ...base, kind: handle.rotate ? 'rotate' : handle.bend ? 'bend' : handle.end === undefined ? 'resize' : 'endpoint',
-      handle, before: snapshot(), from, originals: picked(),
+      handle, before: snapshot(), from, originals: picked().map(o => detach(o, handle)),
       pivot: turnable(picked()) ? centerOf(localBounds(picked()[0])) : centerOf(from) };
     return;
   }
@@ -306,7 +349,7 @@ function startSelect(e, base) {
       if (!e.shiftKey && !selected.has(hit.id)) selected.clear();
       selected.add(hit.id);
     }
-    if (selected.size) action = { ...base, kind: 'move', before: snapshot(), from: unionBounds(picked()), originals: picked() };
+    if (selected.size) action = { ...base, kind: 'move', before: snapshot(), from: unionBounds(picked()), originals: picked().map(o => detach(o)) };
   }
   refresh();
 }
@@ -320,7 +363,9 @@ const replace = list => {
   elements = elements.map(e => byId.get(e.id) || e);
 };
 
+canvas.addEventListener('pointerleave', () => { pointer = null; });
 canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') pointer = { x: e.clientX, y: e.clientY };
   const p = pointers.get(e.pointerId);
   if (p) { p.x = e.clientX; p.y = e.clientY; }
   if (!action) return;
@@ -407,6 +452,7 @@ canvas.addEventListener('pointermove', e => {
       break;
     case 'erase': erase(x, y); break;
   }
+  if (['move', 'resize', 'rotate', 'endpoint', 'bend'].includes(action.kind)) elements = reflow(elements);
   render();
 });
 
@@ -425,9 +471,15 @@ function release(e) {
   action = null;
   if (isTap(done, e)) return tapped(done);
   lastTap = null;
+  if (done.kind === 'endpoint') {
+    const [line] = done.originals, last = line.points.length - 1;
+    const end = done.handle.end === 0 ? 0 : done.handle.end === last ? 1 : null; // not for a middle point
+    if (end !== null) replace([attach(picked()[0], elements, view.z, [end])]);
+  }
+  if (done.kind === 'create' && isLink(done.el)) replace([attach(done.el, elements, view.z)]);
   if (done.kind === 'create') {
     const b = bounds(done.el);
-    if (done.el.type !== 'pen' && Math.hypot(b.w, b.h) * view.z < 5) elements = elements.filter(x => x !== done.el);
+    if (done.el.type !== 'pen' && Math.hypot(b.w, b.h) * view.z < 5) elements = elements.filter(x => x.id !== done.el.id);
     else if (done.el.type !== 'pen') edit(done.el.id);
   }
   if (done.kind === 'text') editText(textTarget(done.x, done.y), done.x, done.y);
@@ -451,7 +503,7 @@ function tidy(stroke, before) {
   } else {
     const shape = recognize(stroke.points, view.z);
     const { points, ...keep } = stroke;
-    if (shape) replace([{ ...keep, ...shape }]);
+    if (shape) replace([isLink(shape) ? attach({ ...keep, ...shape }, elements, view.z) : { ...keep, ...shape }]);
     else {
       elements = elements.filter(e => e !== stroke);
       const b = bounds(stroke);
@@ -472,9 +524,9 @@ const isTap = (done, e) => !['text', 'erase', 'pan'].includes(done.kind) || (don
     !['resize', 'rotate', 'endpoint', 'bend'].includes(done.kind) && tool !== 'eraser'
   : false;
 
-function edit(id) {
+function edit(ids) {
   setTool('select');
-  selected = new Set([id]);
+  selected = new Set(typeof ids === 'string' ? [ids] : ids);
   editing = true;
   render(); refresh();
 }
@@ -644,19 +696,24 @@ function openMenu(clientX, clientY) {
   if (editor) return;
   const x = (clientX - view.x) / view.z, y = (clientY - view.y) / view.z;
   const item = insideSelection(x, y) && tool === 'select' ? picked()[0] : itemAt(x, y);
-  if (!item) return closeMenu();
+  if (!item && !clipboard().length) return closeMenu();
   cancelAction(); lastTap = null;
-  if (!(tool === 'select' && selected.has(item.id))) {
+  if (item && !(tool === 'select' && selected.has(item.id))) {
     if (tool === 'select' && !editing) selected = new Set([item.id]);
     else edit(item.id);
   }
   render(); refresh();
   const menu = $('menu');
+  for (const button of menu.children) button.hidden = !item && button.id !== 'menuPaste';
+  $('menuPaste').disabled = !clipboard().length;
   menu.hidden = false;
   menu.style.left = Math.max(8, Math.min(clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top = Math.max(8, Math.min(clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
+  menu.at = { x: clientX, y: clientY };
 }
-$('menuDup').onclick = () => { closeMenu(); duplicate(); };
+for (const [id, run] of [['menuCut', cutSelected], ['menuCopy', copySelected], ['menuPaste', () => paste($('menu').at)],
+  ['menuDup', duplicate], ['menuFront', () => reorder(true)], ['menuBack', () => reorder(false)]])
+  $(id).onclick = () => { closeMenu(); run(); };
 $('menuDel').onclick = () => {
   const back = editing;
   closeMenu(); removeSelected();
@@ -679,12 +736,17 @@ addEventListener('keydown', e => {
     if (k === 'z') { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
     else if (k === 'y') { e.preventDefault(); travel(future, past); }
     else if (k === 'd') { e.preventDefault(); duplicate(); }
+    else if (k === 'c') { e.preventDefault(); copySelected(); }
+    else if (k === 'x') { e.preventDefault(); cutSelected(); }
+    else if (k === 'v') { e.preventDefault(); paste(); }
     else if (k === 'a') { e.preventDefault(); setTool('select'); selected = new Set(elements.map(x => x.id)); render(); refresh(); }
     return;
   }
   if (e.altKey) return;
   if (k === ' ' && !e.target.matches('button')) { e.preventDefault(); spaceHeld = true; }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); removeSelected(); }
+  else if (k === '{') reorder(false);
+  else if (k === '}') reorder(true);
   else if (k === '[') resizeText(-1);
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
@@ -785,6 +847,7 @@ addEventListener('storage', e => {
   }
 });
 openDoc(Store.load(Store.current) || blankDoc('Untitled'));
+setTool('pen');
 resize();
 // The canvas cannot wait for a font by itself: draw again once it has arrived.
 document.fonts?.load("24px 'Patrick Hand'").then(render, () => {});

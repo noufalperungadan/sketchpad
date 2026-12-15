@@ -20,6 +20,10 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Coloured shapes are filled with scribbled strokes; the button beside the fill colours switches to a flat fill
 - Right-click (or press and hold) an item to duplicate or delete it
 - Change text size: select it, then scroll over it (mouse wheel or two fingers on a trackpad), tap A− / A+, or press [ and ]
+- Lines and arrows stick to shapes they start or end on, and follow them
+- Cut, copy and paste, also between diagrams (Ctrl+X, C, V or the right-click menu)
+- Bring to front and send to back (Shift+] and Shift+[)
+- Opens with the pen selected
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser
 - Export as PNG or as a `.json` file, and import that file
@@ -31,6 +35,7 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 ## Files
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
+- `bind.js`: arrows that stick to shapes
 - `storage.js`: saving and file validation
 - `app.js`: tools, input and interface
 

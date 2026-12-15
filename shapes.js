@@ -51,7 +51,7 @@ function trace(el) {
 const hasHead = (el, end) => el.type === 'arrow' && (end === 1 || !!el.both);
 
 function setHeads(el, start, end) {
-  if (start && !end) return { ...el, type: 'arrow', both: false, points: [...el.points].reverse() };
+  if (start && !end) return { ...el, type: 'arrow', both: false, points: [...el.points].reverse(), bind: el.bind && [el.bind[1], el.bind[0]] };
   return { ...el, type: end ? 'arrow' : 'line', both: start && end };
 }
 
