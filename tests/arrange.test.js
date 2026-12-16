@@ -113,4 +113,12 @@ for (const dir of ['down', 'right']) {
   for (const id of ['s1', 's2', 's3']) assert(!overlap(by[id], by.keep), dir + ': ' + id + ' stays off the unselected shape');
   assert(by.keep.x === 200 && by.keep.y === 200, dir + ': unselected shape not moved');
 }
+// a shape with its own arrows that holds another shape: the inner one stays inside after arranging
+const held = [box('ell', 90, 140, 260, 140), nb('outr', 508, 186, 290, 188), nb('innr', 552, 218, 214, 135), box('lowa', 420, 462, 208, 144), box('lowb', 676, 462, 208, 144), box('rout', 1078, 220, 130, 65),
+  arrow('h1', 'outr', 'ell'), arrow('h2', 'innr', 'ell'), arrow('h3', 'outr', 'lowa'), arrow('h4', 'outr', 'lowb'), arrow('h5', 'outr', 'rout'), arrow('h6', 'lowb', 'rout'), arrow('h7', 'lowa', 'rout')];
+for (const dir of ['down', 'right']) {
+  const by = Object.fromEntries(context.Arrange.run(held, null, dir).map(e => [e.id, e]));
+  assert(inside(by.innr, by.outr), dir + ': inner shape stays inside the shape that holds it');
+  for (const id of ['ell', 'lowa', 'lowb', 'rout']) assert(!overlap(by[id], by.outr), dir + ': ' + id + ' clear of the holder');
+}
 console.log('arrange tests passed');

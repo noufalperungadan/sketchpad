@@ -216,11 +216,11 @@ const Arrange = (() => {
     const crossSize = el => horizontal ? el.h : el.w, alongSize = el => horizontal ? el.w : el.h;
     const point = (o, c) => horizontal ? [o.along + c.along, o.cross + c.cross] : [o.cross + c.cross, o.along + c.along];
 
-    // Group boxes: a shape with other shapes wholly inside it and no arrows of its own. Boxes may nest. Shapes that
+    // Group boxes: a shape with other shapes wholly inside it (it may have arrows of its own). Boxes may nest. Shapes that
     // only partly overlap a box edge, such as a firewall, are gateways and sit on that edge.
     const linked = new Set(all.filter(isLink).flatMap(el => (el.bind || []).filter(Boolean).map(b => b.id)));
     const list = [...nodes.values()], size = el => el.w * el.h;
-    const boxes = list.filter(c => !linked.has(c.id) && list.some(n => n !== c && within(n, c) && size(n) < .8 * size(c)));
+    const boxes = list.filter(c => list.some(n => n !== c && within(n, c) && size(n) < .8 * size(c)));
     const boxIds = new Set(boxes.map(c => c.id)), owner = new Map(), groups = new Map();
     for (const c of boxes) groups.set(c.id, { c, members: [], gateways: [], children: [] });
     const holder = n => boxes.filter(c => c !== n && within(n, c) && size(c) > size(n)).sort((u, v) => size(u) - size(v))[0];
@@ -356,6 +356,7 @@ const Arrange = (() => {
       routes.set(l.el.id, [centre(l.from), ...bends(l, g.result, c => pageOf(g, at.x, at.y, c)), centre(l.to)]);
     }
     for (const l of outer) routes.set(l.el.id, [centre(l.from), ...bends(l, laid, c => { const q = point(origin, c); return [q[0] + bump[0], q[1] + bump[1]]; }), centre(l.to)]);
+    for (const l of links) if (!routes.has(l.el.id)) routes.set(l.el.id, [centre(l.a), centre(l.b)]); // a box to a shape inside it
     // No arrow may run through a shape it does not belong to: bend it around instead.
     const solid = [...moved.values(), ...all.filter(el => BOXES.includes(el.type) && !moved.has(el.id) && !kids.some(k => k.n.id === el.id))].filter(n => n.w && n.h && n.type !== 'text');
     for (const l of links) {
