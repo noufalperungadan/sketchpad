@@ -54,4 +54,15 @@ for (const dir of ['down', 'right']) {
   const all = out.filter(e => e.type === 'rounded' && e.id !== 'corp');
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert(!overlap(all[i], all[j]), dir + ' overlap ' + all[i].id + ' ' + all[j].id);
 }
+// a circle drawn inside a square travels with it, and both stay inside their box
+const dmz = { id: 'dmzbox', type: 'rounded', x: 250, y: 450, w: 250, h: 140, angle: 0, stroke: '#000000', fill: 'none', sw: 2, size: 20 };
+const dscene = [{ ...corp, id: 'corpbox', x: 230, y: 60, w: 290, h: 220 }, box('tsc', 250, 110, 150, 75), box('cnet', 335, 210, 125, 50), dmz,
+  box('inner', 305, 490, 165, 80), { id: 'script', type: 'ellipse', x: 325, y: 505, w: 115, h: 45, angle: 0, stroke: '#000000', fill: 'none', sw: 2, size: 14, text: 'Script' },
+  box('cloud', 890, 130, 170, 95), arrow('d1', 'cnet', 'inner'), arrow('d2', 'inner', 'tsc'), arrow('d3', 'inner', 'cloud')];
+for (const dir of ['down', 'right']) {
+  const out = context.Arrange.run(dscene, null, dir), by = Object.fromEntries(out.map(e => [e.id, e]));
+  assert(inside(by.script, by.inner), dir + ': circle stays in its square');
+  assert(inside(by.inner, by.dmzbox), dir + ': square stays in DMZ');
+  assert(by.script.x - by.inner.x === 20 && by.script.y - by.inner.y === 15, dir + ': circle keeps its place');
+}
 console.log('arrange tests passed');

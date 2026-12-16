@@ -159,6 +159,14 @@ const Arrange = (() => {
     const links = all.filter(el => isLink(el) && el.bind?.[0] && el.bind?.[1] && el.bind[0].id !== el.bind[1].id &&
       nodes.has(el.bind[0].id) && nodes.has(el.bind[1].id)).map(el => ({ el, a: el.bind[0].id, b: el.bind[1].id }));
     if (!links.length) return null;
+    // A shape with no arrows that sits wholly inside a shape that has arrows (a circle drawn in a square) is its
+    // child: it is taken out of the layout and carried along with that shape.
+    const tied = new Set(links.flatMap(l => [l.a, l.b])), kids = [];
+    for (const n of [...nodes.values()]) {
+      if (tied.has(n.id) || all.some(el => isLink(el) && el.bind?.some(b => b && b.id === n.id))) continue;
+      const parent = [...nodes.values()].filter(q => tied.has(q.id) && within(n, q) && q.w * q.h > n.w * n.h).sort((u, v) => u.w * u.h - v.w * v.h)[0];
+      if (parent) { kids.push({ n, parent }); nodes.delete(n.id); }
+    }
     const crossSize = el => horizontal ? el.h : el.w, alongSize = el => horizontal ? el.w : el.h;
     const point = (o, c) => horizontal ? [o.along + c.along, o.cross + c.cross] : [o.cross + c.cross, o.along + c.along];
 
@@ -242,6 +250,10 @@ const Arrange = (() => {
         const [cx, cy] = horizontal ? [p.x + c.along - g.frame.along0, p.y + c.cross - g.frame.cross0] : [p.x + c.cross - g.frame.cross0, p.y + c.along - g.frame.along0];
         moved.set(m.id, { ...m, x: cx - m.w / 2, y: cy - m.h / 2 });
       }
+    }
+    for (const { n, parent } of kids) {
+      const now = moved.get(parent.id), from = nodes.get(parent.id);
+      moved.set(n.id, { ...n, x: n.x + now.x - from.x, y: n.y + now.y - from.y });
     }
     // Routes of every arrow, as points on the page.
     const centre = id => centreOf(moved.get(id));
