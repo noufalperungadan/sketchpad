@@ -60,6 +60,7 @@
   <span class="sep"></span>
   <div class="group">
     <button id="tidy" data-icon="tidy" title="Tidy up: align shapes and even out spacing (Shift+T)" aria-label="Tidy up"></button>
+    <button id="arrange" data-icon="arrange" title="Arrange as a flow: top to bottom or left to right (Shift+A)" aria-label="Arrange as a flow" aria-haspopup="true"></button>
     <button id="dup" data-icon="copy" title="Duplicate (Ctrl+D)" aria-label="Duplicate"></button>
     <button id="del" data-icon="trash" title="Delete (Del)" aria-label="Delete"></button>
   </div>
@@ -92,10 +93,16 @@
   <button role="menuitem" id="menuDel" class="danger">Delete<kbd>Del</kbd></button>
 </div>
 
+<div id="arrangeMenu" class="popover" role="menu" hidden>
+  <button role="menuitem" data-dir="down"><span data-icon="down"></span>Top to bottom</button>
+  <button role="menuitem" data-dir="right"><span data-icon="right"></span>Left to right</button>
+</div>
+
 <div id="tip" role="tooltip" hidden></div>
 <div id="toast" role="status" hidden></div>
 
 <script src="devices.js"></script>
+<script src="arrange.js"></script>
 <script src="tidy.js"></script>
 <script src="snap.js"></script>
 <script src="shapes.js"></script>

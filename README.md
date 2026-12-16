@@ -31,6 +31,7 @@ Any static host (for example GitHub Pages) can serve it as it is.
 - Fullscreen (F) and Present mode (Shift+F), which also hides the toolbars; they return at the top and bottom edges, Esc exits
 - Snap and alignment guides (G to turn on or off, hold Alt to drag freely): dragged, resized and newly drawn shapes line up with the edges and middles of others
 - Tidy up (Shift+T): lines up and evens out shapes (the selection, or everything), levels nearly straight lines, and shows an Undo button; one undo restores your layout
+- Arrange as a flow (the Arrange button, or Shift+A): lays connected shapes out top to bottom or left to right, bends long arrows around the layers, and keeps your drawing order as the starting point; one undo restores your layout
 - Pan and zoom (scroll, Ctrl+scroll, Space-drag, two-finger pinch)
 - Several diagrams, autosaved in the browser after every change (and while typing). Opened as a Claude artifact, they are also backed up to your own Claude account, so a refresh or a new browser keeps them (see cloud.js)
 - Export as PNG or as a `.json` file, and import that file
@@ -43,6 +44,7 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 - `devices.js`: the network symbols
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
+- `arrange.js`: Arrange as a flow (test with `node tests/arrange.test.js`)
 - `tidy.js`: Tidy up (test with `node tests/tidy.test.js`)
 - `snap.js`: alignment guides
 - `bind.js`: arrows that stick to shapes

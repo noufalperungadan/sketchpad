@@ -20,6 +20,7 @@ const ICONS = {
   present: 'M3 4h18v12H3zM12 16v4M8 20h8M9 8.500l5 2.500-5 2.500z',
   snap: 'M8 3v18M16 3v18M3 8h18M3 16h18',
   tidy: 'M4 6h16M7 12h10M10 18h4',
+  arrange: 'M5 4h5v4H5zM14 16h5v4h-5zM10 6h4a3 3 0 013 3v7', down: 'M12 4v14M7 13l5 5 5-5', right: 'M4 12h14M13 7l5 5-5 5',
   menu: 'M4 7h16M4 12h16M4 17h16', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
   copy: 'M9 9h10v11H9zM5 15V5a1 1 0 011-1h10', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', download: 'M12 4v11M7 10l5 5 5-5M5 20h14', upload: 'M12 20V9M7 14l5-5 5 5M5 4h14',
@@ -333,6 +334,36 @@ function tidyUp() {
   commit(before); render(); refresh();
   toast('Tidied up.', 'Undo', () => travel(past, future));
 }
+
+/* Arrange as a flow: connected shapes go into layers, top to bottom or left to right. One undo step. */
+function arrangeFlow(direction) {
+  finishText();
+  const before = snapshot(), result = Arrange.run(elements, selected.size ? new Set(selected) : null, direction);
+  if (!result) return toast('Connect some shapes with arrows first. An arrow must start and end on a shape.');
+  elements = reflow(result);
+  if (snapshot() === before) return toast('Already arranged.');
+  commit(before);
+  const b = drawnBounds(elements), z = view.z;
+  const out = b.x * z + view.x < 20 || b.y * z + view.y < 70 || (b.x + b.w) * z + view.x > innerWidth - 20 || (b.y + b.h) * z + view.y > innerHeight - 80;
+  if (out) { // bring the whole result into view
+    view.z = Math.max(.1, Math.min(1, (innerWidth - 80) / (b.w || 1), (innerHeight - 260) / (b.h || 1)));
+    view.x = innerWidth / 2 - (b.x + b.w / 2) * view.z; view.y = innerHeight / 2 - (b.y + b.h / 2) * view.z;
+  }
+  render(); refresh();
+  toast('Arranged.', 'Undo', () => travel(past, future));
+}
+const arrangeMenu = $('arrangeMenu');
+function toggleArrange() {
+  if (!arrangeMenu.hidden) { arrangeMenu.hidden = true; return; }
+  finishText(); closeMenu(); $('network').hidden = true; closeExport();
+  arrangeMenu.hidden = false;
+  const r = $('arrange').getBoundingClientRect(), w = arrangeMenu.offsetWidth;
+  Object.assign(arrangeMenu.style, { top: 'auto', bottom: innerHeight - r.top + 8 + 'px', right: 'auto',
+    left: Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px', transformOrigin: 'bottom center' });
+}
+$('arrange').onclick = toggleArrange;
+for (const b of arrangeMenu.querySelectorAll('[data-dir]')) b.onclick = () => { arrangeMenu.hidden = true; arrangeFlow(b.dataset.dir); };
+document.addEventListener('pointerdown', e => { if (!arrangeMenu.hidden && !e.target.closest('#arrangeMenu, #arrange')) arrangeMenu.hidden = true; }, true);
 
 /* A dragged point, pulled onto the lines of other shapes when it comes close. */
 function snapped(x, y, e, skip) {
@@ -993,11 +1024,12 @@ addEventListener('keydown', e => {
   else if (k === ']') resizeText(1);
   else if (k === 's') setSmart(!smart);
   else if (k === 'n') $('network').hidden = !$('network').hidden;
+  else if (k === 'a' && e.shiftKey) { e.preventDefault(); toggleArrange(); }
   else if (k === 't' && e.shiftKey) { e.preventDefault(); tidyUp(); }
   else if (k === 'g') { Snap.on = !Snap.on; refresh(); toast(Snap.on ? 'Snap guides on. Hold Alt to drag freely.' : 'Snap guides off'); }
   else if (k === 'f') { e.preventDefault(); e.shiftKey ? setPresent(!presenting()) : toggleFullscreen(); }
   else if (k === 'escape' && presenting()) setPresent(false);
-  else if (k === 'escape') { closeExport(); $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
+  else if (k === 'escape') { arrangeMenu.hidden = true; closeExport(); $('drawer').hidden = true; $('network').hidden = true; const back = editing || tool === 'laser' ? 'pen' : 'select'; selected.clear(); setTool(back); }
   else { const t = TOOLS.find(t => t[1].toLowerCase() === k); if (t) setTool(t[0]); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceHeld = false; });
