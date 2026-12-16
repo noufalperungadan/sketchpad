@@ -65,4 +65,26 @@ for (const dir of ['down', 'right']) {
   assert(inside(by.inner, by.dmzbox), dir + ': square stays in DMZ');
   assert(by.script.x - by.inner.x === 20 && by.script.y - by.inner.y === 15, dir + ': circle keeps its place');
 }
+// the first test diagram: a controller and PC stay near the flow, and no arrow runs through a foreign shape
+const fb=(id,x,y,w,h,type='rounded')=>({id,type,x,y,w,h,angle:0,stroke:'#fff',fill:'none',sw:2,size:20,text:''});
+const far2=(id,a,c,text)=>({id,type:'arrow',points:[[0,0],[10,10]],bind:[{id:a,u:.5,v:.5},{id:c,u:.5,v:.5}],stroke:'#fff',sw:2,curve:true,text});
+const first=[fb('corp',66,146,670,410),{id:'corptxt',type:'text',x:80,y:160,text:'Corp',size:22,stroke:'#fff',angle:0},
+ fb('a1',138,217,192,116),fb('b1',405,291,72,62),fb('t1',405,175,72,64),fb('c1',597,175,92,92,'ellipse'),fb('d1',421,434,72,64),fb('fwall',702,384,70,70,'firewall'),
+ fb('big',927,344,306,170),fb('top',1064,147,90,108),fb('bot',1217,551,166,166),fb('wlc',1400,255,154,66,'controller'),fb('pc',1581,384,72,70,'computer'),
+ far2('r1','a1','b1'),far2('r2','b1','t1','Yes'),far2('r3','b1','c1','Maybe'),far2('r4','b1','d1','No'),far2('r5','d1','fwall'),far2('r6','fwall','big'),
+ far2('r7','big','top'),far2('r8','big','bot'),far2('r9','wlc','big'),far2('r10','wlc','pc')];
+
+for (const dir of ['down', 'right']) {
+  const out = context.Arrange.run(first, null, dir), by = Object.fromEntries(out.map(e => [e.id, e]));
+  const gap = Math.hypot(by.wlc.x - by.big.x, by.wlc.y - by.big.y), k = dir === 'down' ? 'y' : 'x';
+  assert(gap < 450, dir + ': controller sits next to the box it feeds (' + Math.round(gap) + ')');
+  for (const e of out.filter(e => e.type === 'arrow')) {
+    const ends = e.bind.map(q => q.id);
+    for (const n of out.filter(n => n.w && n.type !== 'text' && n.type !== 'arrow' && !ends.includes(n.id) && n.id !== 'corp'))
+      for (let i = 0; i + 1 < e.points.length; i++) for (let t = 0; t <= 1; t += .02) {
+        const x = e.points[i][0] + (e.points[i + 1][0] - e.points[i][0]) * t, y = e.points[i][1] + (e.points[i + 1][1] - e.points[i][1]) * t;
+        assert(!(x > n.x + 4 && x < n.x + n.w - 4 && y > n.y + 4 && y < n.y + n.h - 4), dir + ': ' + e.id + ' runs through ' + n.id);
+      }
+  }
+}
 console.log('arrange tests passed');

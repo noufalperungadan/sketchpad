@@ -65,7 +65,14 @@ const Arrange = (() => {
       return layerOf.get(id);
     };
     ids.forEach(place);
-    for (const id of ids) if (!preds.get(id).length && succs.get(id).length) layerOf.set(id, Math.min(...succs.get(id).map(s => layerOf.get(s))) - 1);
+    // A shape that only starts arrows moves up next to the shapes it feeds, ignoring dead ends such as a PC,
+    // which then follow it. That keeps a controller and its devices beside the rest of the flow.
+    const dead = id => !succs.get(id).length;
+    for (const id of ids) if (!preds.get(id).length && succs.get(id).length) {
+      const feeds = succs.get(id).filter(s => !dead(s));
+      layerOf.set(id, Math.min(...(feeds.length ? feeds : succs.get(id)).map(s => layerOf.get(s))) - 1);
+    }
+    for (const id of ids) if (dead(id) && preds.get(id).length) layerOf.set(id, Math.max(...preds.get(id).map(q => layerOf.get(q))) + 1);
     for (const [id, side] of pins) { // a pinned shape goes before, or after, everything else
       const others = ids.filter(i => !pins.has(i));
       if (others.length) layerOf.set(id, side === 'last' ? Math.max(...others.map(o => layerOf.get(o))) + 1 : Math.min(...others.map(o => layerOf.get(o))) - 1);
@@ -147,6 +154,42 @@ const Arrange = (() => {
     return { centres, routes, width: Math.max(0, next - gap), length };
   }
 
+  /* Does the segment p-q cross the inside of rectangle r? (slab test) */
+  function crosses(p, q, r) {
+    let t0 = 0, t1 = 1;
+    for (const [from, to, lo, hi] of [[p[0], q[0], r.x, r.x + r.w], [p[1], q[1], r.y, r.y + r.h]]) {
+      const d = to - from;
+      if (Math.abs(d) < 1e-9) { if (from <= lo || from >= hi) return false; continue; }
+      let a = (lo - from) / d, b = (hi - from) / d;
+      if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      if (t0 >= t1 - 1e-9) return false;
+    }
+    return true;
+  }
+  /* Bends a route around the given rectangles, going by their corners, with a little room. */
+  function detour(route, walls) {
+    const MARGIN = 28, out = [route[0]], todo = route.slice(1).reverse();
+    const free = (p, q) => !walls.some(r => crosses(p, q, r));
+    let guard = 40;
+    while (todo.length) {
+      const p = out[out.length - 1], q = todo[todo.length - 1];
+      const hit = walls.filter(r => crosses(p, q, r)).sort((u, v) => Math.hypot(u.x + u.w / 2 - p[0], u.y + u.h / 2 - p[1]) - Math.hypot(v.x + v.w / 2 - p[0], v.y + v.h / 2 - p[1]))[0];
+      if (!hit || guard-- <= 0) { out.push(todo.pop()); continue; }
+      const x0 = hit.x - MARGIN, y0 = hit.y - MARGIN, x1 = hit.x + hit.w + MARGIN, y1 = hit.y + hit.h + MARGIN;
+      const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], len = (...pts) => pts.slice(1).reduce((n, c, i) => n + Math.hypot(c[0] - pts[i][0], c[1] - pts[i][1]), 0);
+      let best = null, cost = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const c = corners[i], d = corners[(i + 1) % 4];
+        if (free(p, c) && free(c, q) && len(p, c, q) < cost) { best = [c]; cost = len(p, c, q); }
+        if (free(p, c) && free(c, d) && free(d, q) && len(p, c, d, q) < cost) { best = [c, d]; cost = len(p, c, d, q); }
+      }
+      if (!best) { out.push(todo.pop()); continue; }
+      todo.push(...best.slice().reverse());
+    }
+    return out;
+  }
+
   const PAD = 36, HEADER = 34; // room around the shapes in a group box, and for its title at the top
   const centreOf = b => [b.x + b.w / 2, b.y + b.h / 2];
   const within = (b, c, slack = 2) => b.x >= c.x - slack && b.y >= c.y - slack && b.x + b.w <= c.x + c.w + slack && b.y + b.h <= c.y + c.h + slack;
@@ -221,6 +264,20 @@ const Arrange = (() => {
       const shapes = outerIds.map(id => top.get(id));
       origin = { cross: Math.min(...shapes.map(n => horizontal ? n.y : n.x)), along: Math.min(...shapes.map(n => horizontal ? n.x : n.y)) };
       laid = block(outerIds, top, outer, horizontal, new Map(), COMPONENT_GAP);
+      // Shapes that only start arrows sit at the end of their layer nearest what they feed, and shapes that only
+      // receive arrows at the start nearest what feeds them, so a wide neighbour does not leave them stranded.
+      const span = id => alongSize(top.get(id)) / 2, here = id => laid.centres.get(id).along;
+      const far = new Map(), near = new Map();
+      for (const id of outerIds) {
+        const mates = outerIds.filter(m => Math.abs(here(m) - here(id)) < 1);
+        far.set(id, Math.max(...mates.map(m => here(m) + span(m)))); near.set(id, Math.min(...mates.map(m => here(m) - span(m))));
+      }
+      for (const id of outerIds) {
+        if (groups.some(g => g.c.id === id)) continue;
+        const mine = outer.filter(l => l.a === id || l.b === id);
+        if (mine.every(l => l.a === id)) laid.centres.get(id).along = far.get(id) - span(id);
+        else if (mine.every(l => l.b === id)) laid.centres.get(id).along = near.get(id) + span(id);
+      }
       for (const id of outerIds) {
         const n = top.get(id), [cx, cy] = point(origin, laid.centres.get(id));
         spot.set(id, { x: cx - n.w / 2, y: cy - n.h / 2 });
@@ -263,6 +320,14 @@ const Arrange = (() => {
     for (const l of outer) {
       const mid = laid.routes.get(l).slice(1, -1).map(c => point(origin, c));
       routes.set(l.el.id, [centre(l.from), ...mid, centre(l.to)]);
+    }
+    // No arrow may run through a shape it does not belong to: bend it around instead.
+    const solid = [...moved.values()].filter(n => n.w && n.h && n.type !== 'text');
+    for (const l of links) {
+      const mine = new Set([l.a, l.b]);
+      for (const k of kids) if (mine.has(k.parent.id)) mine.add(k.n.id);
+      const walls = solid.filter(o => !mine.has(o.id) && !(boxIds.has(o.id) && (owner.get(l.a) === o.id || owner.get(l.b) === o.id)));
+      routes.set(l.el.id, detour(routes.get(l.el.id), walls));
     }
     for (const l of links) { const k = [l.a, l.b].sort().join('|'); (pairs.get(k) || pairs.set(k, []).get(k)).push(l); }
     const updated = new Map();
