@@ -121,4 +121,12 @@ for (const dir of ['down', 'right']) {
   assert(inside(by.innr, by.outr), dir + ': inner shape stays inside the shape that holds it');
   for (const id of ['ell', 'lowa', 'lowb', 'rout']) assert(!overlap(by[id], by.outr), dir + ': ' + id + ' clear of the holder');
 }
+// arrows leaving a shape that holds another shape still go round the shapes in their way
+for (const dir of ['down', 'right']) {
+  const out = context.Arrange.run(held, null, dir), by = Object.fromEntries(out.map(e => [e.id, e]));
+  for (const id of ['lowa', 'lowb', 'ell']) for (const arrowId of ['h5']) for (let i = 0; i + 1 < by[arrowId].points.length; i++) for (let k = 0; k <= 1; k += .02) {
+    const q = by[arrowId].points, x = q[i][0] + (q[i + 1][0] - q[i][0]) * k, y = q[i][1] + (q[i + 1][1] - q[i][1]) * k, n = by[id];
+    assert(!(x > n.x + 4 && x < n.x + n.w - 4 && y > n.y + 4 && y < n.y + n.h - 4), dir + ': ' + arrowId + ' runs through ' + id);
+  }
+}
 console.log('arrange tests passed');

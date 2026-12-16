@@ -363,7 +363,7 @@ const Arrange = (() => {
       const mine = new Set([l.a, l.b]);
       for (const k of kids) if (mine.has(k.parent.id)) mine.add(k.n.id);
       const ends = [moved.get(l.a), moved.get(l.b)];
-      const walls = solid.filter(o => !mine.has(o.id) && !(boxIds.has(o.id) && ends.some(e => within(e, o))));
+      const walls = solid.filter(o => !mine.has(o.id) && !(boxIds.has(o.id) && ends.some(e => within(e, o))) && !ends.some(e => within(o, e))); // shapes inside an end shape are not in the way
       routes.set(l.el.id, detour(routes.get(l.el.id), walls));
     }
     for (const l of links) { const k = [l.a, l.b].sort().join('|'); (pairs.get(k) || pairs.set(k, []).get(k)).push(l); }
