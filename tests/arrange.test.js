@@ -87,4 +87,30 @@ for (const dir of ['down', 'right']) {
       }
   }
 }
+// nested boxes: the inner box keeps its shapes, and both boxes keep theirs
+const nb = (id, x, y, w, h) => ({ id, type: 'rounded', x, y, w, h, angle: 0, stroke: '#000000', fill: 'none', sw: 2, size: 20 });
+const nested = [nb('outerbox', 0, 0, 700, 500), nb('innerbox', 40, 60, 300, 300), box('in1', 70, 100), box('in2', 200, 250), box('x1', 450, 100), box('x2', 450, 300),
+  arrow('n1', 'in1', 'in2'), arrow('n2', 'in2', 'x1'), arrow('n3', 'x1', 'x2')];
+for (const dir of ['down', 'right']) {
+  const by = Object.fromEntries(context.Arrange.run(nested, null, dir).map(e => [e.id, e]));
+  assert(inside(by.in1, by.innerbox) && inside(by.in2, by.innerbox), dir + ': inner shapes stay in the inner box');
+  assert(inside(by.innerbox, by.outerbox) && inside(by.x1, by.outerbox) && inside(by.x2, by.outerbox), dir + ': inner box and the rest stay in the outer box');
+}
+// a firewall with traffic both ways: the arrow that has to reach the far edge goes round the box, not through it
+const both = [nb('lanbox', 50, 50, 500, 400), box('l1', 80, 100), box('l2', 300, 100), box('gw', 480, 250, 80, 70), box('w1', 800, 100), box('w2', 800, 400),
+  arrow('g1', 'l1', 'l2'), arrow('g2', 'l2', 'gw'), arrow('g3', 'gw', 'w1'), arrow('g4', 'w2', 'gw')];
+for (const dir of ['down', 'right']) {
+  const out = context.Arrange.run(both, null, dir), by = Object.fromEntries(out.map(e => [e.id, e]));
+  for (const id of ['l1', 'l2']) for (let i = 0; i + 1 < by.g4.points.length; i++) for (let t = 0; t <= 1; t += .02) {
+    const x = by.g4.points[i][0] + (by.g4.points[i + 1][0] - by.g4.points[i][0]) * t, y = by.g4.points[i][1] + (by.g4.points[i + 1][1] - by.g4.points[i][1]) * t, n = by[id];
+    assert(!(x > n.x + 4 && x < n.x + n.w - 4 && y > n.y + 4 && y < n.y + n.h - 4), dir + ': g4 runs through ' + id);
+  }
+}
+// arranging a selection never lands on a shape that is not selected
+const part = [box('s1', 0, 0), box('s2', 0, 300), box('s3', 0, 600), box('keep', 200, 200), arrow('p1', 's1', 's2'), arrow('p2', 's2', 's3')];
+for (const dir of ['down', 'right']) {
+  const by = Object.fromEntries(context.Arrange.run(part, new Set(['s1', 's2', 's3']), dir).map(e => [e.id, e]));
+  for (const id of ['s1', 's2', 's3']) assert(!overlap(by[id], by.keep), dir + ': ' + id + ' stays off the unselected shape');
+  assert(by.keep.x === 200 && by.keep.y === 200, dir + ': unselected shape not moved');
+}
 console.log('arrange tests passed');
