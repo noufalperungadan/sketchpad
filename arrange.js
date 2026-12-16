@@ -35,15 +35,16 @@ const Arrange = (() => {
   }
 
   /* Arranges one connected group. Returns the final centre of every shape and the waypoints of every arrow. */
-  function layout(ids, nodes, links, horizontal) {
+  function layout(ids, nodes, links, horizontal, pins = new Map()) {
     const cross = el => horizontal ? el.h : el.w, along = el => horizontal ? el.w : el.h;
     const key = el => horizontal ? el.y + el.h / 2 : el.x + el.w / 2, order = el => horizontal ? el.x : el.y;
     // 1. Make the arrows form a graph without loops by turning around as few as possible (Eades, Lin and Smyth):
     //    sources go first, sinks last, otherwise the shape with the most arrows out versus in.
-    const turned = new Set(), remaining = new Set(ids), front = [], back = [];
+    const turned = new Set(), remaining = new Set(ids.filter(id => !pins.has(id)));
+    const front = ids.filter(id => pins.get(id) === 'first'), back = ids.filter(id => pins.get(id) === 'last');
     const degree = id => links.filter(l => l.a === id && remaining.has(l.b) && l.b !== id).length - links.filter(l => l.b === id && remaining.has(l.a) && l.a !== id).length;
     const outs = id => links.filter(l => l.a === id && remaining.has(l.b)).length, ins = id => links.filter(l => l.b === id && remaining.has(l.a)).length;
-    const byPlace = [...ids].sort((p, q) => order(nodes.get(p)) - order(nodes.get(q)));
+    const byPlace = ids.filter(id => remaining.has(id)).sort((p, q) => order(nodes.get(p)) - order(nodes.get(q)));
     while (remaining.size) {
             const sink = byPlace.find(id => remaining.has(id) && !outs(id)), source = byPlace.find(id => remaining.has(id) && !ins(id));
       if (sink !== undefined) { back.unshift(sink); remaining.delete(sink); }
@@ -65,6 +66,10 @@ const Arrange = (() => {
     };
     ids.forEach(place);
     for (const id of ids) if (!preds.get(id).length && succs.get(id).length) layerOf.set(id, Math.min(...succs.get(id).map(s => layerOf.get(s))) - 1);
+    for (const [id, side] of pins) { // a pinned shape goes before, or after, everything else
+      const others = ids.filter(i => !pins.has(i));
+      if (others.length) layerOf.set(id, side === 'last' ? Math.max(...others.map(o => layerOf.get(o))) + 1 : Math.min(...others.map(o => layerOf.get(o))) - 1);
+    }
     const base = Math.min(...layerOf.values());
     for (const id of ids) layerOf.set(id, layerOf.get(id) - base);
     // 3. Items: the shapes, plus an invisible stop in every layer an arrow passes, so ordering can keep arrows apart.
@@ -116,63 +121,159 @@ const Arrange = (() => {
     layers.forEach((_, k) => { middle[k] = at + size[k] / 2; at += size[k] + LAYER_GAP; });
     const spot = it => ({ cross: pos.get(it) - left, along: middle[it.dummy ? it.layer : layerOf.get(it.id)] });
     return {
-      width: Math.max(...layers.flat().map(it => pos.get(it) - left + it.c / 2)),
+      width: Math.max(...layers.flat().map(it => pos.get(it) - left + it.c / 2)), length: at - LAYER_GAP,
       centres: new Map(ids.map(id => [id, spot(item.get(id))])),
       routes: new Map(links.map(l => [l, chains.get(l).map(spot)])),
     };
   }
 
+  /* Lays out several connected groups of shapes one beside the other, as one block with its corner at (0, 0). */
+  function block(ids, nodes, links, horizontal, pins, gap) {
+    const parent = new Map(ids.map(id => [id, id]));
+    const find = id => parent.get(id) === id ? id : (parent.set(id, find(parent.get(id))), parent.get(id));
+    for (const l of links) parent.set(find(l.a), find(l.b));
+    const parts = new Map();
+    for (const id of ids) (parts.get(find(id)) || parts.set(find(id), []).get(find(id))).push(id);
+    const at = id => horizontal ? nodes.get(id).y : nodes.get(id).x;
+    const groups = [...parts.values()].sort((p, q) => Math.min(...p.map(at)) - Math.min(...q.map(at)));
+    const centres = new Map(), routes = new Map();
+    let next = 0, length = 0;
+    for (const g of groups) {
+      const r = layout(g, nodes, links.filter(l => find(l.a) === find(g[0])), horizontal, pins);
+      for (const [id, c] of r.centres) centres.set(id, { cross: c.cross + next, along: c.along });
+      for (const [l, route] of r.routes) routes.set(l, route.map(c => ({ cross: c.cross + next, along: c.along })));
+      next += r.width + gap; length = Math.max(length, r.length);
+    }
+    return { centres, routes, width: Math.max(0, next - gap), length };
+  }
+
+  const PAD = 36, HEADER = 34; // room around the shapes in a group box, and for its title at the top
+  const centreOf = b => [b.x + b.w / 2, b.y + b.h / 2];
+  const within = (b, c, slack = 2) => b.x >= c.x - slack && b.y >= c.y - slack && b.x + b.w <= c.x + c.w + slack && b.y + b.h <= c.y + c.h + slack;
+  const touches = (b, c) => b.x < c.x + c.w && c.x < b.x + b.w && b.y < c.y + c.h && c.y < b.y + b.h;
+
   function run(all, scope, direction) {
     const horizontal = direction === 'right', inScope = el => !scope || scope.has(el.id);
     const nodes = new Map(all.filter(el => BOXES.includes(el.type) && !el.angle && inScope(el)).map(el => [el.id, el]));
-    const links = all.filter(el => (el.type === 'line' || el.type === 'arrow') && el.bind?.[0] && el.bind?.[1] &&
-      el.bind[0].id !== el.bind[1].id && nodes.has(el.bind[0].id) && nodes.has(el.bind[1].id)).map(el => ({ el, a: el.bind[0].id, b: el.bind[1].id }));
+    const isLink = el => el.type === 'line' || el.type === 'arrow';
+    const links = all.filter(el => isLink(el) && el.bind?.[0] && el.bind?.[1] && el.bind[0].id !== el.bind[1].id &&
+      nodes.has(el.bind[0].id) && nodes.has(el.bind[1].id)).map(el => ({ el, a: el.bind[0].id, b: el.bind[1].id }));
     if (!links.length) return null;
-    // Connected groups of shapes.
-    const group = new Map();
-    const find = id => group.get(id) === id ? id : (group.set(id, find(group.get(id))), group.get(id));
-    for (const l of links) { for (const id of [l.a, l.b]) if (!group.has(id)) group.set(id, id); group.set(find(l.a), find(l.b)); }
-    const parts = new Map();
-    for (const id of group.keys()) (parts.get(find(id)) || parts.set(find(id), []).get(find(id))).push(id);
-    const crossOf = ids => Math.min(...ids.map(id => horizontal ? nodes.get(id).y : nodes.get(id).x));
-    const groups = [...parts.values()].sort((p, q) => crossOf(p) - crossOf(q));
-    const arranged = groups.flat().map(id => nodes.get(id));
-    const originAlong = Math.min(...arranged.map(el => horizontal ? el.x : el.y));
-    let nextCross = crossOf(groups[0]);
-    const moved = new Map(), routes = new Map();
-    for (const ids of groups) {
-      const mine = links.filter(l => ids.includes(l.a)), result = layout(ids, nodes, mine, horizontal);
-      const start = nextCross;
-      const point = s => horizontal ? [originAlong + s.along, start + s.cross] : [start + s.cross, originAlong + s.along];
-      for (const id of ids) {
-        const el = nodes.get(id), [cx, cy] = point(result.centres.get(id));
-        moved.set(id, { ...el, x: cx - el.w / 2, y: cy - el.h / 2 });
-      }
-      // Arrows between the same two shapes fan out so that they do not lie on top of each other.
-      const pairs = new Map();
-      for (const l of mine) { const k = [l.a, l.b].sort().join('|'); (pairs.get(k) || pairs.set(k, []).get(k)).push(l); }
-      for (const l of mine) {
-        const route = result.routes.get(l).map(point), same = pairs.get([l.a, l.b].sort().join('|'));
-        let curve = false;
-        if (same.length > 1 && route.length === 2) {
-          const [p, q] = route, length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, shift = (same.indexOf(l) - (same.length - 1) / 2) * 44;
-          route.splice(1, 0, [(p[0] + q[0]) / 2 - (q[1] - p[1]) / length * shift, (p[1] + q[1]) / 2 + (q[0] - p[0]) / length * shift]);
-          curve = true;
-        }
-        routes.set(l.el.id, { ...l.el, points: route, curve, bind: [{ id: l.a, u: .5, v: .5 }, { id: l.b, u: .5, v: .5 }] });
-      }
-      nextCross = start + result.width + COMPONENT_GAP;
+    const crossSize = el => horizontal ? el.h : el.w, alongSize = el => horizontal ? el.w : el.h;
+    const point = (o, c) => horizontal ? [o.along + c.along, o.cross + c.cross] : [o.cross + c.cross, o.along + c.along];
+
+    // Group boxes: a shape with other shapes wholly inside it and no arrows of its own. Shapes that only
+    // partly overlap its edge, such as a firewall, are gateways and sit on that edge.
+    const linked = new Set(all.filter(isLink).flatMap(el => (el.bind || []).filter(Boolean).map(b => b.id)));
+    const list = [...nodes.values()], size = el => el.w * el.h;
+    const boxes = list.filter(c => !linked.has(c.id) && list.some(n => n !== c && within(n, c) && size(n) < .8 * size(c)))
+      .sort((p, q) => size(q) - size(p)).reduce((out, c) => out.some(o => within(c, o)) ? out : [...out, c], []);
+    const boxIds = new Set(boxes.map(c => c.id)), owner = new Map(), groups = [];
+    for (const c of boxes) {
+      const members = list.filter(n => n !== c && !boxIds.has(n.id) && within(n, c) && !owner.has(n.id));
+      if (!members.length) continue;
+      const inside = new Set(members.map(n => n.id));
+      const gateways = list.filter(n => n !== c && !boxIds.has(n.id) && !inside.has(n.id) && !owner.has(n.id) && touches(n, c) && linked.has(n.id));
+      const ids = [...members, ...gateways].map(n => n.id);
+      for (const id of ids) owner.set(id, c.id);
+      groups.push({ c, members, gateways, ids });
     }
-    // Shapes with no arrows stay put, unless the new layout would cover them; then they line up beside it.
-    const box = [...moved.values()];
-    const area = { x1: Math.min(...box.map(b => b.x)) - 20, y1: Math.min(...box.map(b => b.y)) - 20, x2: Math.max(...box.map(b => b.x + b.w)) + 20, y2: Math.max(...box.map(b => b.y + b.h)) + 20 };
-    let row = horizontal ? area.y1 + 20 : area.x1 + 20;
-    for (const el of nodes.values()) {
-      if (moved.has(el.id) || el.x + el.w < area.x1 || el.x > area.x2 || el.y + el.h < area.y1 || el.y > area.y2) continue;
-      moved.set(el.id, horizontal ? { ...el, x: area.x2 + LAYER_GAP, y: row } : { ...el, x: row, y: area.y2 + LAYER_GAP });
-      row += (horizontal ? el.h : el.w) + NODE_GAP;
+    // Arrange the inside of each box on its own, with gateways first or last in the flow.
+    for (const g of groups) {
+      const inner = new Set(g.ids), pins = new Map();
+      for (const n of g.gateways) {
+        const out = links.filter(l => (l.a === n.id && !inner.has(l.b)) || (l.b === n.id && !inner.has(l.a)));
+        pins.set(n.id, out.length && out.every(l => l.b === n.id) ? 'first' : 'last');
+      }
+      g.pins = pins;
+      g.links = links.filter(l => inner.has(l.a) && inner.has(l.b));
+      g.result = block(g.ids, nodes, g.links, horizontal, pins, 40);
+      const extent = (list, f) => list.map(n => { const c = g.result.centres.get(n.id); return f(c, n); });
+      const mem = g.members, all2 = [...g.members, ...g.gateways];
+      const cross0 = Math.min(...extent(all2, (c, n) => c.cross - crossSize(n) / 2)) - PAD - (horizontal ? HEADER : 0);
+      const cross1 = Math.max(...extent(all2, (c, n) => c.cross + crossSize(n) / 2)) + PAD;
+      let along0 = Math.min(...extent(mem, (c, n) => c.along - alongSize(n) / 2)) - PAD - (horizontal ? 0 : HEADER);
+      let along1 = Math.max(...extent(mem, (c, n) => c.along + alongSize(n) / 2)) + PAD;
+      for (const n of g.gateways) { // a gateway's middle is on the edge of the box
+        const at = g.result.centres.get(n.id).along;
+        if (pins.get(n.id) === 'first') along0 = Math.min(along0, at); else along1 = Math.max(along1, at);
+      }
+      g.frame = { cross0, along0, w: horizontal ? along1 - along0 : cross1 - cross0, h: horizontal ? cross1 - cross0 : along1 - along0 };
     }
-    return all.map(el => moved.get(el.id) || routes.get(el.id) || el);
+    // The outer layout sees each box as one shape. Arrows into it are lifted to the box, then drawn to the real shape.
+    const top = new Map([...nodes].filter(([id]) => !owner.has(id)));
+    for (const g of groups) top.set(g.c.id, { ...g.c, w: g.frame.w, h: g.frame.h });
+    const rep = id => owner.get(id) ?? id;
+    const outer = links.filter(l => rep(l.a) !== rep(l.b)).map(l => ({ ...l, ra: rep(l.a), rb: rep(l.b) }))
+      .map(l => ({ ...l, a: l.ra, b: l.rb, from: l.a, to: l.b }));
+    const outerIds = [...new Set(outer.flatMap(l => [l.a, l.b]))];
+    const spot = new Map(), outerRoute = new Map(); // final top-left of every top-level shape
+    let origin = null, laid = null;
+    if (outerIds.length) {
+      const shapes = outerIds.map(id => top.get(id));
+      origin = { cross: Math.min(...shapes.map(n => horizontal ? n.y : n.x)), along: Math.min(...shapes.map(n => horizontal ? n.x : n.y)) };
+      laid = block(outerIds, top, outer, horizontal, new Map(), COMPONENT_GAP);
+      for (const id of outerIds) {
+        const n = top.get(id), [cx, cy] = point(origin, laid.centres.get(id));
+        spot.set(id, { x: cx - n.w / 2, y: cy - n.h / 2 });
+      }
+    }
+    // Shapes outside any arrow stay put, unless the new layout would cover them; then they line up beside it.
+    const placed = [...spot].map(([id, p]) => ({ ...p, w: top.get(id).w, h: top.get(id).h }));
+    const area = placed.length ? { x: Math.min(...placed.map(b => b.x)) - 20, y: Math.min(...placed.map(b => b.y)) - 20,
+      w: 0, h: 0, x2: Math.max(...placed.map(b => b.x + b.w)) + 20, y2: Math.max(...placed.map(b => b.y + b.h)) + 20 } : null;
+    let row = area ? (horizontal ? area.y + 20 : area.x + 20) : 0;
+    for (const n of top.values()) {
+      if (spot.has(n.id)) continue;
+      const covered = area && n.x + n.w >= area.x && n.x <= area.x2 && n.y + n.h >= area.y && n.y <= area.y2;
+      if (!covered) { spot.set(n.id, { x: n.x, y: n.y }); continue; }
+      spot.set(n.id, horizontal ? { x: area.x2 + LAYER_GAP, y: row } : { x: row, y: area.y2 + LAYER_GAP });
+      row += (horizontal ? n.h : n.w) + NODE_GAP;
+    }
+    // Final places of every shape, the boxes' contents included.
+    const moved = new Map(), shift = new Map();
+    for (const [id, p] of spot) {
+      const g = groups.find(q => q.c.id === id), n = top.get(id);
+      if (!g) { moved.set(id, { ...n, x: p.x, y: p.y }); continue; }
+      moved.set(id, { ...g.c, x: p.x, y: p.y, w: n.w, h: n.h });
+      shift.set(id, [p.x - g.c.x, p.y - g.c.y]);
+      for (const m of [...g.members, ...g.gateways]) {
+        const c = g.result.centres.get(m.id);
+        const [cx, cy] = horizontal ? [p.x + c.along - g.frame.along0, p.y + c.cross - g.frame.cross0] : [p.x + c.cross - g.frame.cross0, p.y + c.along - g.frame.along0];
+        moved.set(m.id, { ...m, x: cx - m.w / 2, y: cy - m.h / 2 });
+      }
+    }
+    // Routes of every arrow, as points on the page.
+    const centre = id => centreOf(moved.get(id));
+    const routes = new Map(), pairs = new Map();
+    const toPage = (g, c) => { const p = spot.get(g.c.id); return horizontal ? [p.x + c.along - g.frame.along0, p.y + c.cross - g.frame.cross0] : [p.x + c.cross - g.frame.cross0, p.y + c.along - g.frame.along0]; };
+    for (const g of groups) for (const l of g.links) routes.set(l.el.id, g.result.routes.get(l).map(c => toPage(g, c)));
+    for (const l of outer) {
+      const mid = laid.routes.get(l).slice(1, -1).map(c => point(origin, c));
+      routes.set(l.el.id, [centre(l.from), ...mid, centre(l.to)]);
+    }
+    for (const l of links) { const k = [l.a, l.b].sort().join('|'); (pairs.get(k) || pairs.set(k, []).get(k)).push(l); }
+    const updated = new Map();
+    for (const l of links) {
+      const route = routes.get(l.el.id), same = pairs.get([l.a, l.b].sort().join('|'));
+      let curve = false;
+      if (same.length > 1 && route.length === 2) { // arrows between the same two shapes fan out
+        const [p, q] = route, length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, side = (same.indexOf(l) - (same.length - 1) / 2) * 44;
+        route.splice(1, 0, [(p[0] + q[0]) / 2 - (q[1] - p[1]) / length * side, (p[1] + q[1]) / 2 + (q[0] - p[0]) / length * side]);
+        curve = true;
+      }
+      updated.set(l.el.id, { ...l.el, points: route, curve, bind: [{ id: l.a, u: .5, v: .5 }, { id: l.b, u: .5, v: .5 }] });
+    }
+    // Loose text and drawings inside a box travel with it, so a title stays at the box's corner.
+    const carried = el => {
+      if (moved.has(el.id) || updated.has(el.id) || (isLink(el) && el.bind?.some(Boolean))) return el;
+      const b = bounds(el), [cx, cy] = centreOf(b);
+      const g = groups.find(q => cx > q.c.x && cx < q.c.x + q.c.w && cy > q.c.y && cy < q.c.y + q.c.h);
+      if (!g || !shift.has(g.c.id)) return el;
+      const [dx, dy] = shift.get(g.c.id);
+      return PATHS.includes(el.type) ? { ...el, points: el.points.map(([x, y]) => [x + dx, y + dy]) } : { ...el, x: el.x + dx, y: el.y + dy };
+    };
+    return all.map(el => moved.get(el.id) || updated.get(el.id) || carried(el));
   }
   return { run };
 })();

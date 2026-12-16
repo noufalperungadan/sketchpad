@@ -36,4 +36,22 @@ assert(far.by.Y.x === 3000 && far.by.Y.y === 3000, 'distant shape stays');
 assert(context.Arrange.run([box('S', 0, 0), box('T', 0, 200)], null, 'down') === null, 'no arrows, nothing to do');
 const sel = context.Arrange.run(scene, new Set(['A', 'B', 'C', 'D', 'E']), 'down');
 assert(sel.length === scene.length, 'keeps every element');
+// a Corp box with devices inside, a firewall on its edge, and shapes outside
+const corp = { id: 'corp', type: 'rounded', x: 100, y: 100, w: 420, h: 360, angle: 0, stroke: '#000000', fill: 'none', sw: 2, size: 20 };
+const title = { id: 'title', type: 'text', x: 120, y: 110, text: 'Corp', size: 22, stroke: '#000000', angle: 0 };
+const fw = box('fwall', 480, 380, 80, 70);
+const cscene = [corp, title, box('pc', 300, 130), box('sw1', 140, 300), box('sw2', 260, 220), fw, box('inet', 700, 600), box('wlc', 780, 100),
+  arrow('c1', 'pc', 'sw2'), arrow('c2', 'sw1', 'sw2'), arrow('c3', 'sw2', 'fwall'), arrow('c4', 'fwall', 'inet'), arrow('c5', 'inet', 'wlc')];
+const inside = (b, c) => b.x >= c.x && b.y >= c.y && b.x + b.w <= c.x + c.w && b.y + b.h <= c.y + c.h;
+for (const dir of ['down', 'right']) {
+  const out = context.Arrange.run(cscene, null, dir), by = Object.fromEntries(out.map(e => [e.id, e]));
+  const k = dir === 'down' ? 'y' : 'x', d = dir === 'down' ? 'h' : 'w';
+  for (const id of ['pc', 'sw1', 'sw2']) assert(inside(by[id], by.corp), dir + ': ' + id + ' stays inside Corp');
+  const edge = by.corp[k] + by.corp[d];
+  assert(Math.abs(by.fwall[k] + by.fwall[d] / 2 - edge) < 1, dir + ': firewall centred on the outer edge');
+  assert(by.inet[k] > edge && by.wlc[k] > edge, dir + ': outside shapes are past the box');
+  assert(by.title.x - by.corp.x === 20 && by.title.y - by.corp.y === 10, dir + ': title keeps its place in the box');
+  const all = out.filter(e => e.type === 'rounded' && e.id !== 'corp');
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert(!overlap(all[i], all[j]), dir + ' overlap ' + all[i].id + ' ' + all[j].id);
+}
 console.log('arrange tests passed');
