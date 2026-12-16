@@ -171,8 +171,8 @@ const Arrange = (() => {
     return t0;
   }
   /* Bends a route around the given rectangles, going by their corners, with a little room. */
-  function detour(route, walls) {
-    const MARGIN = 28, out = [route[0]], todo = route.slice(1).reverse();
+  function detour(route, walls, room = 28) {
+    const MARGIN = room, out = [route[0]], todo = route.slice(1).reverse();
     const free = (p, q) => !walls.some(r => crosses(p, q, r) >= 0);
     let guard = 40;
     while (todo.length) {
@@ -349,22 +349,25 @@ const Arrange = (() => {
     }
     // Routes of every arrow, as points on the page: the real centres at the ends, the layout's bends between.
     const centre = id => centreOf(moved.get(id));
-    const routes = new Map(), pairs = new Map();
+    const routes = new Map(), pairs = new Map(), lane = new Map(); // lane: arrows that run between the same two (lifted) shapes
     const bends = (l, laidOut, toPage) => { const mid = laidOut.routes.get(l).slice(1, -1).map(toPage); return l.flip ? mid.reverse() : mid; };
     for (const g of ordered) for (const l of g.lk) {
       const at = moved.get(g.c.id);
+      lane.set(l.el.id, g.c.id + ':' + [l.a, l.b].sort().join('|'));
       routes.set(l.el.id, [centre(l.from), ...bends(l, g.result, c => pageOf(g, at.x, at.y, c)), centre(l.to)]);
     }
+    for (const l of outer) lane.set(l.el.id, 'top:' + [l.a, l.b].sort().join('|'));
     for (const l of outer) routes.set(l.el.id, [centre(l.from), ...bends(l, laid, c => { const q = point(origin, c); return [q[0] + bump[0], q[1] + bump[1]]; }), centre(l.to)]);
     for (const l of links) if (!routes.has(l.el.id)) routes.set(l.el.id, [centre(l.a), centre(l.b)]); // a box to a shape inside it
     // No arrow may run through a shape it does not belong to: bend it around instead.
+    const seen = new Map(), rank = l => { const k = lane.get(l.el.id); if (!k) return 0; const n = seen.get(k) || 0; seen.set(k, n + 1); return n; };
     const solid = [...moved.values(), ...all.filter(el => BOXES.includes(el.type) && !moved.has(el.id) && !kids.some(k => k.n.id === el.id))].filter(n => n.w && n.h && n.type !== 'text');
     for (const l of links) {
       const mine = new Set([l.a, l.b]);
       for (const k of kids) if (mine.has(k.parent.id)) mine.add(k.n.id);
       const ends = [moved.get(l.a), moved.get(l.b)];
       const walls = solid.filter(o => !mine.has(o.id) && !(boxIds.has(o.id) && ends.some(e => within(e, o))) && !ends.some(e => within(o, e))); // shapes inside an end shape are not in the way
-      routes.set(l.el.id, detour(routes.get(l.el.id), walls));
+      routes.set(l.el.id, detour(routes.get(l.el.id), walls, 28 + 26 * rank(l)));
     }
     for (const l of links) { const k = [l.a, l.b].sort().join('|'); (pairs.get(k) || pairs.set(k, []).get(k)).push(l); }
     const updated = new Map();

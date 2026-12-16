@@ -129,4 +129,12 @@ for (const dir of ['down', 'right']) {
     assert(!(x > n.x + 4 && x < n.x + n.w - 4 && y > n.y + 4 && y < n.y + n.h - 4), dir + ': ' + arrowId + ' runs through ' + id);
   }
 }
+// two arrows between the same pair of boxes (one from a shape inside) must not lie on top of each other
+const twin = [nb('tbox', 300, 40, 290, 240), box('tin', 340, 80, 210, 130), box('tmid', 200, 380, 200, 140), box('tmid2', 460, 380, 200, 140), box('trt', 230, 640, 130, 65),
+  arrow('w1', 'tbox', 'tmid'), arrow('w2', 'tbox', 'tmid2'), arrow('w3', 'tbox', 'trt'), arrow('w4', 'tin', 'trt'), arrow('w5', 'tmid', 'trt'), arrow('w6', 'tmid2', 'trt')];
+for (const dir of ['down', 'right']) {
+  const by = Object.fromEntries(context.Arrange.run(twin, null, dir).map(e => [e.id, e]));
+  const a = by.w3.points, b = by.w4.points;
+  for (let i = 1; i < Math.min(a.length, b.length) - 1; i++) assert(Math.hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]) > 12, dir + ': the two arrows to the same box run apart');
+}
 console.log('arrange tests passed');
