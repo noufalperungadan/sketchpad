@@ -77,6 +77,8 @@ function reflow(elements) {
       if (!bind[end]) continue;
       const target = byId.get(bind[end].id), aim = anchorOf(target, bind[end]), edge = rim(target);
       const at = end ? n - 1 : 0, step = end ? -1 : 1;
+      // an end that already sits just off the outline stays put, so reflowing again never moves it
+      if (!inside(points[at][0], points[at][1], edge) && Math.abs(rimDistance(points[at], edge) - GAP) < 1.2) continue;
       let from;
       if (n === 2) from = bind[1 - end] ? anchorOf(byId.get(bind[1 - end].id), bind[1 - end]) : points[1 - at];
       else if (!line.curve) { // keep a level leg level and an upright one upright

@@ -45,6 +45,7 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
 - `arrange.js`: Arrange as a flow (test with `node tests/arrange.test.js`; `node tests/arrange.stress.js [seed]` arranges 50 random diagrams and checks them)
+- `bind.js`: arrows that stick to shapes (test with `node tests/reflow.test.js`)
 - `tidy.js`: Tidy up (test with `node tests/tidy.test.js`)
 - `snap.js`: alignment guides
 - `bind.js`: arrows that stick to shapes
