@@ -44,7 +44,7 @@ S smart draw, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Ctrl+A select al
 - `devices.js`: the network symbols
 - `shapes.js`: geometry and drawing
 - `recognize.js`: smart draw (test with `node tests/recognize.test.js`)
-- `arrange.js`: Arrange as a flow (test with `node tests/arrange.test.js`)
+- `arrange.js`: Arrange as a flow (test with `node tests/arrange.test.js`; `node tests/arrange.stress.js [seed]` arranges 50 random diagrams and checks them)
 - `tidy.js`: Tidy up (test with `node tests/tidy.test.js`)
 - `snap.js`: alignment guides
 - `bind.js`: arrows that stick to shapes
